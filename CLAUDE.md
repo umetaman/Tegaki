@@ -1,6 +1,6 @@
 # tegaki-spec
 
-タブレット（iPad + Apple Pencil を主に想定）で手書きした自由レイアウトのメモを、Claude API で構造化された Markdown（仕様書・プロンプトなど）に変換する個人用 Web アプリ（PWA）。
+タブレット（iPad + Apple Pencil を主に想定）で手書きした自由レイアウトのメモを、生成 AI の API（既定は Claude）で構造化された Markdown（仕様書・プロンプトなど）に変換する個人用 Web アプリ（PWA）。
 
 詳細な仕様は `docs/SPEC.md`、作業の進め方は `docs/KICKOFF.md` を参照すること。
 
@@ -9,8 +9,13 @@
 - フロントエンド: Vite + React + TypeScript
 - 手書き: HTML Canvas + Pointer Events（外部の描画ライブラリは使わない。必要になったら相談する）
 - 状態保存: IndexedDB（描画データと変換履歴）、localStorage（設定）
-- バックエンド: Hono（Node.js 上で動かす）。役割は Claude API への中継のみ
-- Claude API: 公式 SDK `@anthropic-ai/sdk`。モデル名は環境変数 `ANTHROPIC_MODEL` で指定する
+- バックエンド: Hono（Node.js 上で動かす）。役割は生成 AI の API への中継のみ
+- 生成 AI: `.env` の `AI_PROVIDER` で切り替える（`server/src/providers/`）
+  - `anthropic`（既定）: 公式 SDK `@anthropic-ai/sdk`。モデルは `ANTHROPIC_MODEL`
+  - `gemini`: Gemini REST API を fetch で直接呼ぶ。モデルは `GEMINI_MODEL`
+  - `openai`: OpenAI 互換 Chat Completions を fetch で直接呼ぶ。`OPENAI_BASE_URL` でローカル LLM（Ollama 等）も可
+- Markdown 表示: `marked` + `DOMPurify`（AI の出力は必ずサニタイズしてから HTML にする）
+- デザイン: Material Design 3 を参考にした自前の CSS（`web/src/index.css` の `--md-*` トークン）。UI ライブラリは使わない
 - PWA: `vite-plugin-pwa`（Phase 4 で導入）
 - パッケージマネージャー: npm
 
@@ -42,12 +47,14 @@ npm workspaces 構成（`web/`, `server/`）。ルートで実行する。
   - ペン/マウスは描画。指は既定でパン（1本指）、「指でも描く」オン時は2本指でパン。ペン接地中の指は無視
   - ペンのサイドボタン（`buttons & 32`）は消しゴム扱い
 - ページは固定サイズ（`PAGE_WIDTH` x `PAGE_HEIGHT`、`web/src/canvas/types.ts`）。倍率は 1 固定
-- ページと Undo/Redo は `web/src/state/pages.ts` の reducer（Phase 1 はメモリ上のみ。IndexedDB 保存は Phase 3）
+- ページと Undo/Redo は `web/src/state/pages.ts` の reducer（メモリ上のみ。IndexedDB 保存は Phase 3）
+- 変換: `web/src/canvas/export.ts` で PNG 化 → `POST /api/convert` → `server/src/convert.ts` → `getProvider()`。変換結果も Phase 3 まではメモリ上のみ
+- 新しい生成 AI を足すときは `server/src/providers/` に `Provider` を実装して `index.ts` に登録する
 - 設定（ツール・色・太さ・指で描く・背景）は localStorage（`tegaki.settings.v1`）
 
 ## 守るべきルール
 
-- **APIキーは絶対にフロントエンドに含めない。** `ANTHROPIC_API_KEY` は server 側の `.env` からのみ読む。`.env` はコミットしない
+- **APIキーは絶対にフロントエンドに含めない。** 各 API キーは server 側の `.env` からのみ読む。`.env` はコミットしない
 - サーバーは受け取った画像を保存・ログ出力しない
 - 変換用プロンプトはコードに直書きせず `prompts/` の Markdown ファイルから読み込む（ユーザーが自分で調整できるように）
 - UI の文言は日本語

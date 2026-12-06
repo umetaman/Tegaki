@@ -7,6 +7,7 @@ export interface Settings {
   tool: Tool;
   color: PenColor;
   size: PenSize;
+  templateId: string;
 }
 
 const KEY = "tegaki.settings.v1";
@@ -17,6 +18,7 @@ const DEFAULTS: Settings = {
   tool: "pen",
   color: "black",
   size: "thin",
+  templateId: "spec",
 };
 
 function load(): Settings {

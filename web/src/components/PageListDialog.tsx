@@ -38,7 +38,7 @@ export function PageListDialog({ pages, currentId, onSelect, onNewPage, onClose 
     <Dialog
       title="ページ一覧"
       onClose={onClose}
-      footer={<button className="btn" onClick={onClose}>閉じる</button>}
+      footer={<button className="btn btn-text" onClick={onClose}>閉じる</button>}
     >
       <div className="page-grid">
         {pages.map((p, i) => (

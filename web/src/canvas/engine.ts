@@ -26,7 +26,7 @@ export interface EngineOptions {
 const TOP_MARGIN = 84;
 const SIDE_MARGIN = 24;
 const BOTTOM_MARGIN = 120;
-const DESK_COLOR = "#e7e9ed";
+const DESK_COLOR = "#ededf4";
 const ERASER_RADIUS = 10;
 
 interface DrawingState {

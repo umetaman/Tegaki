@@ -1,61 +1,191 @@
-import { useCallback, useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { ApiError, convertImage, fetchTemplates, type TemplateInfo } from "./api";
+import { exportStrokesToPng } from "./canvas/export";
 import { HandwritingCanvas } from "./canvas/HandwritingCanvas";
 import type { Stroke } from "./canvas/types";
+import { copyText, downloadMarkdown, fileBaseName } from "./clipboard";
+import { ConvertFab } from "./components/ConvertFab";
 import { ConfirmDialog } from "./components/Dialog";
 import { PageListDialog } from "./components/PageListDialog";
+import { ResultPanel, type ConvertState } from "./components/ResultPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { Snackbar } from "./components/Snackbar";
 import { Toolbar } from "./components/Toolbar";
 import { initPagesState, pagesReducer } from "./state/pages";
 import { useSettings } from "./state/settings";
+import { DEFAULT_SYMBOL_RULES } from "./state/symbolRules";
 
 type Modal = "none" | "clear" | "pages" | "settings";
+
+/** ページごとの変換状態（Phase 2 はメモリ上のみ。Phase 3 で IndexedDB に保存） */
+interface PageResult {
+  state: ConvertState;
+  /** 再変換で同じ画像を使うために保持 */
+  image: string;
+  templateId: string;
+}
 
 export default function App() {
   const [settings, updateSettings] = useSettings();
   const [state, dispatch] = useReducer(pagesReducer, undefined, initPagesState);
   const [modal, setModal] = useState<Modal>("none");
+  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
+  const [results, setResults] = useState<Record<string, PageResult>>({});
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [snackbar, setSnackbar] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const currentIndex = state.pages.findIndex((e) => e.page.id === state.currentId);
   const current = state.pages[currentIndex];
+  const result = results[state.currentId];
+  const converting = Object.values(results).some((r) => r.state.status === "loading");
+
+  useEffect(() => {
+    fetchTemplates()
+      .then((list) => {
+        setTemplates(list);
+        if (list.length > 0 && !list.some((t) => t.id === settings.templateId)) {
+          updateSettings({ templateId: list[0].id });
+        }
+      })
+      .catch((e: unknown) => setSnackbar(e instanceof ApiError ? e.message : "テンプレートを読み込めませんでした"));
+    // 起動時に1回だけ読み込む
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onStrokeEnd = useCallback((stroke: Stroke) => dispatch({ type: "addStroke", stroke }), []);
   const onErase = useCallback((ids: string[]) => dispatch({ type: "erase", ids }), []);
+  const hideSnackbar = useCallback(() => setSnackbar(null), []);
+
+  const templateName = (id: string) => templates.find((t) => t.id === id)?.name ?? id;
+
+  const setPageResult = (pageId: string, r: PageResult) => setResults((prev) => ({ ...prev, [pageId]: r }));
+
+  const runConvert = async (pageId: string, image: string, templateId: string) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const name = templateName(templateId);
+    setPageResult(pageId, { image, templateId, state: { status: "loading", templateName: name } });
+    setPanelOpen(true);
+    try {
+      const res = await convertImage({ image, template: templateId, symbolRules: DEFAULT_SYMBOL_RULES }, controller.signal);
+      setPageResult(pageId, {
+        image,
+        templateId,
+        state: {
+          status: "done",
+          templateName: name,
+          markdown: res.markdown,
+          provider: res.provider,
+          model: res.model,
+          truncated: Boolean(res.truncated),
+          convertedAt: Date.now(),
+        },
+      });
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      const message = e instanceof ApiError ? e.message : "予期しないエラーが発生しました。";
+      setPageResult(pageId, { image, templateId, state: { status: "error", templateName: name, message } });
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+    }
+  };
+
+  const onConvert = () => {
+    const image = exportStrokesToPng(current.page.strokes);
+    if (!image) {
+      setSnackbar("ページに何も書かれていません");
+      return;
+    }
+    void runConvert(state.currentId, image, settings.templateId);
+  };
+
+  const onCancel = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setResults((prev) => {
+      const next = { ...prev };
+      delete next[state.currentId];
+      return next;
+    });
+    setPanelOpen(false);
+    setSnackbar("変換をキャンセルしました");
+  };
+
+  const onRetry = () => {
+    if (result) void runConvert(state.currentId, result.image, result.templateId);
+  };
+
+  const onEdit = (markdown: string) => {
+    if (result?.state.status !== "done") return;
+    setPageResult(state.currentId, { ...result, state: { ...result.state, markdown } });
+  };
+
+  const showPanel = panelOpen && result !== undefined;
 
   return (
-    <div className="app">
-      <HandwritingCanvas
-        key={state.currentId}
-        strokes={current.page.strokes}
-        tool={settings.tool}
-        color={settings.color}
-        size={settings.size}
-        fingerDraws={settings.fingerDraws}
-        background={settings.background}
-        onStrokeEnd={onStrokeEnd}
-        onErase={onErase}
-      />
-      <Toolbar
-        tool={settings.tool}
-        color={settings.color}
-        size={settings.size}
-        canUndo={current.undo.length > 0}
-        canRedo={current.redo.length > 0}
-        pageLabel={`${currentIndex + 1} / ${state.pages.length}`}
-        onSelectPen={(color) => updateSettings({ tool: "pen", color })}
-        onSelectSize={(size) => updateSettings({ tool: "pen", size })}
-        onSelectEraser={() => updateSettings({ tool: "eraser" })}
-        onUndo={() => dispatch({ type: "undo" })}
-        onRedo={() => dispatch({ type: "redo" })}
-        onClear={() => current.page.strokes.length > 0 && setModal("clear")}
-        onOpenPages={() => setModal("pages")}
-        onOpenSettings={() => setModal("settings")}
-      />
+    <div className={`app ${showPanel ? "with-panel" : ""}`}>
+      <div className="workspace">
+        <HandwritingCanvas
+          key={state.currentId}
+          strokes={current.page.strokes}
+          tool={settings.tool}
+          color={settings.color}
+          size={settings.size}
+          fingerDraws={settings.fingerDraws}
+          background={settings.background}
+          onStrokeEnd={onStrokeEnd}
+          onErase={onErase}
+        />
+        <Toolbar
+          tool={settings.tool}
+          color={settings.color}
+          size={settings.size}
+          canUndo={current.undo.length > 0}
+          canRedo={current.redo.length > 0}
+          pageLabel={`${currentIndex + 1} / ${state.pages.length}`}
+          hasResult={result !== undefined}
+          resultOpen={showPanel}
+          onSelectPen={(color) => updateSettings({ tool: "pen", color })}
+          onSelectSize={(size) => updateSettings({ tool: "pen", size })}
+          onSelectEraser={() => updateSettings({ tool: "eraser" })}
+          onUndo={() => dispatch({ type: "undo" })}
+          onRedo={() => dispatch({ type: "redo" })}
+          onClear={() => current.page.strokes.length > 0 && setModal("clear")}
+          onOpenPages={() => setModal("pages")}
+          onOpenSettings={() => setModal("settings")}
+          onToggleResult={() => setPanelOpen((v) => !v)}
+        />
+        <ConvertFab
+          templates={templates}
+          templateId={settings.templateId}
+          disabled={current.page.strokes.length === 0 || templates.length === 0}
+          busy={converting}
+          onSelectTemplate={(templateId) => updateSettings({ templateId })}
+          onConvert={onConvert}
+        />
+        {snackbar && <Snackbar message={snackbar} onDone={hideSnackbar} />}
+      </div>
+
+      {showPanel && (
+        <ResultPanel
+          key={state.currentId}
+          state={result.state}
+          onClose={() => setPanelOpen(false)}
+          onCancel={onCancel}
+          onRetry={onRetry}
+          onEdit={onEdit}
+          onCopy={async (md) => setSnackbar((await copyText(md)) ? "コピーしました" : "コピーできませんでした")}
+          onDownload={(md) => downloadMarkdown(md, fileBaseName(md, new Date()))}
+        />
+      )}
 
       {modal === "clear" && (
         <ConfirmDialog
-          title="全消去"
+          title="全消去しますか？"
           message="このページの内容をすべて消去します。「元に戻す」で復元できます。"
-          confirmLabel="消去する"
+          confirmLabel="消去"
           onConfirm={() => {
             dispatch({ type: "clear" });
             setModal("none");

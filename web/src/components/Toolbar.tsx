@@ -1,5 +1,5 @@
 import { COLOR_VALUES, type PenColor, type PenSize, type Tool } from "../canvas/types";
-import { EraserIcon, PagesIcon, RedoIcon, SettingsIcon, TrashIcon, UndoIcon } from "./icons";
+import { ArticleIcon, EraserIcon, PagesIcon, RedoIcon, SettingsIcon, TrashIcon, UndoIcon } from "./icons";
 
 interface Props {
   tool: Tool;
@@ -8,6 +8,8 @@ interface Props {
   canUndo: boolean;
   canRedo: boolean;
   pageLabel: string;
+  hasResult: boolean;
+  resultOpen: boolean;
   onSelectPen: (color: PenColor) => void;
   onSelectSize: (size: PenSize) => void;
   onSelectEraser: () => void;
@@ -16,6 +18,7 @@ interface Props {
   onClear: () => void;
   onOpenPages: () => void;
   onOpenSettings: () => void;
+  onToggleResult: () => void;
 }
 
 const COLORS: { id: PenColor; label: string }[] = [
@@ -80,6 +83,16 @@ export function Toolbar(props: Props) {
       </div>
       <div className="toolbar-spacer" />
       <div className="toolbar-group">
+        {props.hasResult && (
+          <button
+            className={`tool-btn ${props.resultOpen ? "active" : ""}`}
+            onClick={props.onToggleResult}
+            aria-label="変換結果"
+            aria-pressed={props.resultOpen}
+          >
+            <ArticleIcon />
+          </button>
+        )}
         <button className="tool-btn wide" onClick={props.onOpenPages} aria-label="ページ一覧">
           <PagesIcon />
           <span className="tool-label">{props.pageLabel}</span>
