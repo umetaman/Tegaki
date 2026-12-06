@@ -1,4 +1,4 @@
-# tegaki-spec
+# Tegaki
 
 タブレット（iPad + Apple Pencil を主に想定）で手書きした自由レイアウトのメモを、生成 AI の API（既定は Claude）で構造化された Markdown（仕様書・プロンプトなど）に変換する個人用 Web アプリ（PWA）。
 
@@ -23,7 +23,7 @@
 ## ディレクトリ構成（目標）
 
 ```
-tegaki-spec/
+Tegaki/
 ├── CLAUDE.md
 ├── .env.example     # ビルド時の任意設定（CSP の通信許可の追加のみ。API キーは書かない）
 ├── docs/            # SPEC.md, KICKOFF.md
@@ -41,7 +41,7 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
 - `npm run preview` — ビルド結果の確認（:4173。CSP 付きの本番と同じ状態）
 - `npm run typecheck` / `npm run lint` — 型チェックとリント
 
-公開: GitHub Pages（https://umetaman.github.io/tegaki-spec/）。`master` に push すると `.github/workflows/deploy.yml` がリント・ビルドして公開する。リポジトリは public なので、秘密情報をコミットしないこと
+公開: GitHub Pages（https://umetaman.github.io/Tegaki/、リポジトリ umetaman/Tegaki）。`master` に push すると `.github/workflows/deploy.yml` がリント・ビルドして公開する。リポジトリは public なので、秘密情報をコミットしないこと
 
 ## 実装メモ
 

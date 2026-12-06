@@ -1,4 +1,4 @@
-# tegaki-spec 仕様書
+# Tegaki 仕様書
 
 ## 1. 目的
 

@@ -51,6 +51,7 @@ interface PassphraseRecord {
 const DEVICE_KEY_ID = "deviceKey";
 const PASSPHRASE_ID = "passphrase";
 const PBKDF2_ITERATIONS = 600_000;
+/** パスフレーズ確認用の固定文字列（旧アプリ名。変えると保存済みのパスフレーズで解除できなくなるので変えない） */
 const CHECK_TEXT = "tegaki-spec";
 const recordId = (p: ProviderId) => `apikey:${p}`;
 

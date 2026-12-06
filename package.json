@@ -1,5 +1,5 @@
 {
-  "name": "tegaki-spec",
+  "name": "tegaki",
   "private": true,
   "type": "module",
   "workspaces": [
