@@ -109,6 +109,19 @@ export function SettingsDialog({ settings, onChange, onClose, onOpenAi, refImage
         </p>
       </section>
       <section className="setting-row">
+        <label className="switch-row">
+          <span>指でこすって消す</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={settings.fingerErase}
+            onChange={(e) => onChange({ fingerErase: e.target.checked })}
+          />
+        </label>
+        <p className="setting-help">指1本で小刻みにこすると、その指が消しゴムになり、なぞった線を消します。</p>
+      </section>
+      <section className="setting-row">
         <div className="setting-label">背景</div>
         <Segmented options={BACKGROUNDS} value={settings.background} onChange={(background) => onChange({ background })} />
       </section>

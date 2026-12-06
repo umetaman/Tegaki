@@ -5,6 +5,7 @@ import type { Background, GridSize, MarkerColor, PenColor, PenSize, PenType, Pre
 
 export interface Settings {
   fingerDraws: boolean;
+  fingerErase: boolean;
   background: Background;
   gridSize: GridSize;
   tool: Tool;
@@ -26,6 +27,7 @@ const KEY = SETTINGS_KEY;
 
 const DEFAULTS: Settings = {
   fingerDraws: false,
+  fingerErase: true,
   background: "plain",
   gridSize: "m",
   tool: "pen",

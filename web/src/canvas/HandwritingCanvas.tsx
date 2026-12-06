@@ -57,7 +57,8 @@ export function HandwritingCanvas({ strokes, apiRef, onSelectionCommand, ...opti
     };
   }, []);
 
-  const { tool, color, size, penType, pressureCurve, smoothing, fingerDraws, background, gridSize, underlay, readOnly } = options;
+  const { tool, color, size, penType, pressureCurve, smoothing, fingerDraws, fingerErase, background, gridSize, underlay, readOnly } =
+    options;
   useEffect(() => {
     engineRef.current?.setOptions({
       tool,
@@ -67,13 +68,14 @@ export function HandwritingCanvas({ strokes, apiRef, onSelectionCommand, ...opti
       pressureCurve,
       smoothing,
       fingerDraws,
+      fingerErase,
       background,
       gridSize,
       underlay,
       readOnly,
       ...callbacksRef.current,
     });
-  }, [tool, color, size, penType, pressureCurve, smoothing, fingerDraws, background, gridSize, underlay, readOnly]);
+  }, [tool, color, size, penType, pressureCurve, smoothing, fingerDraws, fingerErase, background, gridSize, underlay, readOnly]);
 
   useEffect(() => {
     engineRef.current?.setStrokes(strokes);

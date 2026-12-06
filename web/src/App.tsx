@@ -364,6 +364,7 @@ export default function App() {
           pressureCurve={settings.pressureCurve}
           smoothing={settings.smoothing}
           fingerDraws={settings.fingerDraws}
+          fingerErase={settings.fingerErase}
           background={settings.background}
           gridSize={GRID_SIZES[settings.gridSize]}
           onStrokeEnd={onStrokeEnd}
@@ -420,6 +421,7 @@ export default function App() {
               pressureCurve: settings.pressureCurve,
               smoothing: settings.smoothing,
               fingerDraws: settings.fingerDraws,
+              fingerErase: settings.fingerErase,
             }}
             onClose={() => setViewerId(null)}
             onDelete={() => setModal("deleteRef")}

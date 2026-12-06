@@ -24,6 +24,8 @@ export interface EngineOptions {
   smoothing: Smoothing;
   /** true なら指でも描く（このとき移動・拡大は2本指） */
   fingerDraws: boolean;
+  /** 指で小刻みにこすると、その指が消しゴムになる */
+  fingerErase: boolean;
   background: Background;
   /** 方眼・ドットの間隔（px） */
   gridSize: number;
@@ -42,6 +44,13 @@ export interface EngineOptions {
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 5;
 const ERASER_RADIUS = 10; // 画面上の px
+/** 指でこすって消すときの消しゴムの半径（画面上の px。指は太いので大きめ） */
+const RUB_ERASER_RADIUS = 18;
+/** こすり判定: 向きの切り返しをこの回数以上、触れてからこの時間内に検出したら消しゴムにする */
+const RUB_REVERSALS = 2;
+const RUB_WINDOW = 700; // ms
+/** 向きを判定する1区間の長さ（画面上の px） */
+const RUB_STEP = 8;
 const HANDLE_RADIUS = 9; // 画面上の px（見た目）
 const HANDLE_HIT = 26; // 画面上の px（当たり判定）
 /** 筆圧のない入力（マウス・指）で筆圧ペンを使うとき、この速さ（画面 px/ms）で最も細くなる */
@@ -121,7 +130,17 @@ export class CanvasEngine {
   private lastCommittedId: string | null = null;
 
   private drawing: DrawingState | null = null;
-  private erasing: { pointerId: number; last: { x: number; y: number } | null } | null = null;
+  private erasing: { pointerId: number; last: { x: number; y: number } | null; radius: number } | null = null;
+  /** 指1本で触れている間の「こすり」判定（決まるまでは通常どおりパン・描画する） */
+  private rub: {
+    pointerId: number;
+    start: number;
+    view: View;
+    path: { x: number; y: number }[];
+    anchor: { x: number; y: number };
+    dir: { x: number; y: number } | null;
+    reversals: number;
+  } | null = null;
   private eraserCursor: { x: number; y: number } | null = null;
   private lasso: { pointerId: number; pointerType: string; path: { x: number; y: number }[] } | null = null;
   private selection: Selection | null = null;
@@ -459,7 +478,7 @@ export class CanvasEngine {
     } else if (this.eraserCursor) {
       const pt = this.eraserCursor;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, ERASER_RADIUS * px, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, (this.erasing?.radius ?? ERASER_RADIUS) * px, 0, Math.PI * 2);
       ctx.lineWidth = 1.5 * px;
       ctx.strokeStyle = "rgba(60,60,60,0.6)";
       ctx.stroke();
@@ -511,7 +530,20 @@ export class CanvasEngine {
       if (this.penDown) return; // ペンで書いている間の手のひらは無視
       this.touches.set(e.pointerId, this.screenPos(e));
       this.capture(e.pointerId);
-      if (this.opts.fingerDraws && !this.opts.readOnly && this.touches.size === 1 && !this.busy()) {
+      const single = this.touches.size === 1 && !this.busy();
+      this.rub =
+        single && this.opts.fingerErase && !this.opts.readOnly
+          ? {
+              pointerId: e.pointerId,
+              start: e.timeStamp,
+              view: { ...this.view },
+              path: [this.screenPos(e)],
+              anchor: this.screenPos(e),
+              dir: null,
+              reversals: 0,
+            }
+          : null;
+      if (this.opts.fingerDraws && !this.opts.readOnly && single) {
         this.startInput(e, this.opts.tool);
         return;
       }
@@ -542,6 +574,45 @@ export class CanvasEngine {
     this.startInput(e, tool);
   };
 
+  /**
+   * 指のこすり判定。小刻みに向きを切り返したら、その指を消しゴムにする（true を返したらこのイベントは処理済み）。
+   * パンしていた分は元に戻し、触れてからなぞった所もまとめて消す。
+   */
+  private trackRub(e: PointerEvent): boolean {
+    const r = this.rub!;
+    if (this.touches.size !== 1 || e.timeStamp - r.start > RUB_WINDOW) {
+      this.rub = null;
+      return false;
+    }
+    for (const ce of coalesced(e)) {
+      const p = this.screenPos(ce);
+      r.path.push(p);
+      const dx = p.x - r.anchor.x;
+      const dy = p.y - r.anchor.y;
+      const len = Math.hypot(dx, dy);
+      if (len < RUB_STEP) continue;
+      const dir = { x: dx / len, y: dy / len };
+      if (r.dir && dir.x * r.dir.x + dir.y * r.dir.y < -0.5) r.reversals++;
+      r.dir = dir;
+      r.anchor = p;
+    }
+    if (r.reversals < RUB_REVERSALS) return false;
+
+    // 消しゴムに切り替える
+    this.rub = null;
+    if (this.drawing?.pointerId === e.pointerId) {
+      this.drawing = null;
+    }
+    // 指は touches に残す（2本目の指が来たら消しゴムを確定してピンチに切り替える）
+    this.gesture = null;
+    this.view = r.view;
+    this.requestRedraw();
+    if (this.selection) this.setSelection(null);
+    this.erasing = { pointerId: e.pointerId, last: null, radius: RUB_ERASER_RADIUS };
+    for (const p of r.path) this.eraseAt(this.toCanvas(p.x, p.y));
+    return true;
+  }
+
   private startInput(e: PointerEvent, tool: Tool) {
     if (tool === "lasso") {
       this.startLassoOrDrag(e);
@@ -549,7 +620,7 @@ export class CanvasEngine {
     }
     if (this.selection) this.setSelection(null);
     if (tool === "eraser") {
-      this.erasing = { pointerId: e.pointerId, last: null };
+      this.erasing = { pointerId: e.pointerId, last: null, radius: ERASER_RADIUS };
       this.eraseAt(this.canvasPos(e));
       return;
     }
@@ -558,6 +629,7 @@ export class CanvasEngine {
 
   private onPointerMove = (e: PointerEvent) => {
     const id = e.pointerId;
+    if (this.rub?.pointerId === id && this.trackRub(e)) return;
     if (this.drawing?.pointerId === id) return this.extendStroke(e);
     if (this.erasing?.pointerId === id) {
       for (const ce of coalesced(e)) this.eraseAt(this.canvasPos(ce));
@@ -575,6 +647,7 @@ export class CanvasEngine {
     const id = e.pointerId;
     if (e.pointerType === "pen") this.penDown = false;
 
+    if (this.rub?.pointerId === id) this.rub = null;
     if (this.drawing?.pointerId === id) this.commitDrawing(e);
     else if (this.erasing?.pointerId === id) this.finishErasing();
     else if (this.lasso?.pointerId === id) this.finishLasso();
@@ -798,7 +871,7 @@ export class CanvasEngine {
 
   private eraseAt(pt: { x: number; y: number }) {
     const er = this.erasing!;
-    const radius = ERASER_RADIUS / this.view.s;
+    const radius = er.radius / this.view.s;
     // 速く動かしたときに取りこぼさないよう、前回位置から補間して判定する
     const from = er.last ?? pt;
     const dist = Math.hypot(pt.x - from.x, pt.y - from.y);

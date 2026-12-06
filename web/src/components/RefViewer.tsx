@@ -8,7 +8,7 @@ import { CloseIcon, DeleteIcon, EditIcon, RedoIcon, UndoIcon } from "./icons";
 /** 書き込みに使うペンの設定（メインのツールバーで選んだものをそのまま使う） */
 export type PenOptions = Pick<
   EngineOptions,
-  "tool" | "color" | "size" | "penType" | "pressureCurve" | "smoothing" | "fingerDraws"
+  "tool" | "color" | "size" | "penType" | "pressureCurve" | "smoothing" | "fingerDraws" | "fingerErase"
 >;
 
 interface Props {
