@@ -30,13 +30,6 @@ export interface Stroke {
   w?: number;
 }
 
-export interface Page {
-  id: string;
-  strokes: Stroke[];
-  createdAt: number;
-  updatedAt: number;
-}
-
 export type Tool = "pen" | "eraser" | "lasso";
 export type Background = "plain" | "grid" | "dots";
 /** 方眼・ドットの間隔 */

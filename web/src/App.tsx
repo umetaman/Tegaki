@@ -10,7 +10,7 @@ import { GRID_SIZES, type Stroke } from "./canvas/types";
 import { copyText, downloadMarkdown, fileBaseName } from "./clipboard";
 import { ConvertFab } from "./components/ConvertFab";
 import { ConfirmDialog } from "./components/Dialog";
-import { PageListDialog } from "./components/PageListDialog";
+import { ProjectListDialog, RenameDialog } from "./components/ProjectListDialog";
 import { RefSidebar } from "./components/RefSidebar";
 import { RefViewer } from "./components/RefViewer";
 import { ResultPanel, type ConvertState } from "./components/ResultPanel";
@@ -21,7 +21,8 @@ import { deleteDatabase } from "./storage/db";
 import { SETTINGS_KEY } from "./state/settings";
 import { Snackbar } from "./components/Snackbar";
 import { Toolbar } from "./components/Toolbar";
-import { initPagesState, pagesReducer } from "./state/pages";
+import { canvasReducer, initialCanvasState } from "./state/canvasHistory";
+import { useProjects, type Project } from "./state/projects";
 import { useRefImages } from "./state/refImages";
 import { useSettings } from "./state/settings";
 import { DEFAULT_SYMBOL_RULES } from "./state/symbolRules";
@@ -29,7 +30,9 @@ import { DEFAULT_SYMBOL_RULES } from "./state/symbolRules";
 type Modal =
   | "none"
   | "clear"
-  | "pages"
+  | "projects"
+  | { renameProject: Project }
+  | { deleteProject: Project }
   | "settings"
   | "ai"
   | "deleteRef"
@@ -39,12 +42,12 @@ type Modal =
 const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: string }> = {
   snippets: {
     title: "手書きメモをすべて削除しますか？",
-    message: "サイドバーにストックした、すべての手書きメモを削除します。キャンバスに貼り付けた分は残ります。この操作は元に戻せません。",
+    message: "すべてのプロジェクトの、サイドバーにストックした手書きメモを削除します。キャンバスに貼り付けた分は残ります。この操作は元に戻せません。",
     confirm: "削除",
   },
   refImages: {
     title: "参考画像をすべて削除しますか？",
-    message: "保存したすべての参考画像と、画像への書き込みを削除します。この操作は元に戻せません。",
+    message: "すべてのプロジェクトの参考画像と、画像への書き込みを削除します。この操作は元に戻せません。",
     confirm: "削除",
   },
   apiKeys: {
@@ -60,7 +63,7 @@ const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: s
   all: {
     title: "すべてのデータを消去しますか？",
     message:
-      "参考画像（書き込みを含む）、手書きメモ、API キー、設定をすべて消去し、アプリを開き直します。今書いているページと変換結果も消えます。この操作は元に戻せません。",
+      "すべてのプロジェクト（キャンバス・参考画像・手書きメモ）、API キー、設定を消去し、アプリを開き直します。変換結果も消えます。この操作は元に戻せません。",
     confirm: "すべて消去",
   },
 };
@@ -68,8 +71,8 @@ const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: s
 /** 変換テンプレート（prompts/templates/ をビルド時に取り込んだもの） */
 const TEMPLATES = listTemplates();
 
-/** ページごとの変換状態（Phase 2 はメモリ上のみ。Phase 3 で IndexedDB に保存） */
-interface PageResult {
+/** プロジェクトごとの変換状態（メモリ上のみ） */
+interface ProjectResult {
   state: ConvertState;
   /** 再変換で同じ画像を使うために保持 */
   image: string;
@@ -78,24 +81,86 @@ interface PageResult {
 
 export default function App() {
   const [settings, updateSettings, resetSettings] = useSettings();
-  const [state, dispatch] = useReducer(pagesReducer, undefined, initPagesState);
+  const {
+    projects: projectList,
+    currentId,
+    ready,
+    select: selectProject,
+    create: createProject,
+    rename: renameProject,
+    saveStrokes,
+    removeProject,
+  } = useProjects();
+  const [canvas, dispatch] = useReducer(canvasReducer, initialCanvasState);
   const [modal, setModal] = useState<Modal>("none");
   const templates = TEMPLATES;
-  const [results, setResults] = useState<Record<string, PageResult>>({});
+  const [results, setResults] = useState<Record<string, ProjectResult>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const refImages = useRefImages();
-  const memo = useSnippets();
+  const refImages = useRefImages(currentId);
+  const memo = useSnippets(currentId);
   const canvasApi = useRef<CanvasApi>(null);
   /** アプリ内のクリップボード（コピー・切り取りしたストローク） */
   const [clipboard, setClipboard] = useState<StrokeSnippet | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const viewerImage = refImages.images.find((i) => i.id === viewerId) ?? null;
 
-  const currentIndex = state.pages.findIndex((e) => e.page.id === state.currentId);
-  const current = state.pages[currentIndex];
-  const result = results[state.currentId];
+  const projectId = canvas.projectId;
+  const currentProject = projectList.find((p) => p.id === projectId);
+  const result = projectId ? results[projectId] : undefined;
+
+  // ---- キャンバスの自動保存（書くたびに 0.4 秒待ってから IndexedDB へ。閉じる・切り替える前にはすぐ保存）
+  /** 読み込んだ・保存済みのストローク（同じなら保存しない） */
+  const savedStrokes = useRef<Stroke[] | null>(null);
+  const pendingSave = useRef<{ id: string; strokes: Stroke[] } | null>(null);
+  const saveTimer = useRef(0);
+  const flushSave = useCallback(() => {
+    window.clearTimeout(saveTimer.current);
+    const p = pendingSave.current;
+    pendingSave.current = null;
+    if (p) saveStrokes(p.id, p.strokes).catch(() => setSnackbar("キャンバスを保存できませんでした"));
+  }, [saveStrokes]);
+
+  useEffect(() => {
+    if (!projectId || canvas.strokes === savedStrokes.current) return;
+    savedStrokes.current = canvas.strokes;
+    pendingSave.current = { id: projectId, strokes: canvas.strokes };
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(flushSave, 400);
+  }, [projectId, canvas.strokes, flushSave]);
+
+  useEffect(() => {
+    const onVisibility = () => document.visibilityState === "hidden" && flushSave();
+    window.addEventListener("pagehide", flushSave);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flushSave);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [flushSave]);
+
+  /** プロジェクトのキャンバスを開く（Undo 履歴は空から） */
+  const loadProject = useCallback((p: Project) => {
+    savedStrokes.current = p.strokes;
+    dispatch({ type: "load", projectId: p.id, strokes: p.strokes });
+  }, []);
+
+  // 起動時: 前回開いていたプロジェクトを開く
+  useEffect(() => {
+    if (!ready || canvas.projectId !== null) return;
+    const p = projectList.find((e) => e.id === currentId);
+    if (p) loadProject(p);
+  }, [ready, canvas.projectId, currentId, projectList, loadProject]);
+
+  const openProject = (p: Project) => {
+    setModal("none");
+    if (p.id === projectId) return;
+    flushSave();
+    selectProject(p.id);
+    loadProject(p);
+    setViewerId(null);
+  };
   const converting = Object.values(results).some((r) => r.state.status === "loading");
 
   // 保存されていたテンプレートがなくなっていたら、先頭のテンプレートにする
@@ -169,7 +234,7 @@ export default function App() {
 
   const templateName = (id: string) => templates.find((t) => t.id === id)?.name ?? id;
 
-  const setPageResult = (pageId: string, r: PageResult) => setResults((prev) => ({ ...prev, [pageId]: r }));
+  const setPageResult = (pageId: string, r: ProjectResult) => setResults((prev) => ({ ...prev, [pageId]: r }));
 
   const runConvert = async (pageId: string, image: string, templateId: string) => {
     abortRef.current?.abort();
@@ -237,12 +302,13 @@ export default function App() {
   };
 
   const onConvert = () => {
-    const image = exportStrokesToPng(current.page.strokes);
+    if (!projectId) return;
+    const image = exportStrokesToPng(canvas.strokes);
     if (!image) {
-      setSnackbar("ページに何も書かれていません");
+      setSnackbar("キャンバスに何も書かれていません");
       return;
     }
-    void runConvert(state.currentId, image, settings.templateId);
+    void runConvert(projectId, image, settings.templateId);
   };
 
   const onCancel = () => {
@@ -250,7 +316,7 @@ export default function App() {
     abortRef.current = null;
     setResults((prev) => {
       const next = { ...prev };
-      delete next[state.currentId];
+      if (projectId) delete next[projectId];
       return next;
     });
     setPanelOpen(false);
@@ -258,18 +324,20 @@ export default function App() {
   };
 
   const onRetry = () => {
-    if (result) void runConvert(state.currentId, result.image, result.templateId);
+    if (result && projectId) void runConvert(projectId, result.image, result.templateId);
   };
 
   const onEdit = (markdown: string) => {
-    if (result?.state.status !== "done") return;
-    setPageResult(state.currentId, { ...result, state: { ...result.state, markdown } });
+    if (result?.state.status !== "done" || !projectId) return;
+    setPageResult(projectId, { ...result, state: { ...result.state, markdown } });
   };
 
   const showPanel = panelOpen && result !== undefined;
 
+  if (!ready || !projectId) return <div className="app app-loading" aria-busy="true" />;
+
   return (
-    <div className={`app ${showPanel ? "with-panel" : ""}`}>
+    <div className={`app ${showPanel ? "with-panel" : ""} ${settings.refSidebarOpen ? "sidebar-open" : ""}`}>
       <div className="main-row">
       {settings.refSidebarOpen && (
         <RefSidebar
@@ -286,8 +354,8 @@ export default function App() {
       )}
       <div className="workspace">
         <HandwritingCanvas
-          key={state.currentId}
-          strokes={current.page.strokes}
+          key={projectId}
+          strokes={canvas.strokes}
           tool={settings.tool}
           color={settings.penType === "marker" ? settings.markerColor : settings.color}
           size={settings.size}
@@ -310,9 +378,9 @@ export default function App() {
           size={settings.size}
           penType={settings.penType}
           refSidebarOpen={settings.refSidebarOpen}
-          canUndo={current.undo.length > 0}
-          canRedo={current.redo.length > 0}
-          pageLabel={`${currentIndex + 1} / ${state.pages.length}`}
+          canUndo={canvas.undo.length > 0}
+          canRedo={canvas.redo.length > 0}
+          projectName={currentProject?.name ?? ""}
           hasResult={result !== undefined}
           resultOpen={showPanel}
           onSelectPen={(color) => updateSettings({ tool: "pen", color })}
@@ -324,17 +392,17 @@ export default function App() {
           onToggleRefSidebar={() => updateSettings({ refSidebarOpen: !settings.refSidebarOpen })}
           onUndo={() => dispatch({ type: "undo" })}
           onRedo={() => dispatch({ type: "redo" })}
-          onClear={() => current.page.strokes.length > 0 && setModal("clear")}
+          onClear={() => canvas.strokes.length > 0 && setModal("clear")}
           canPaste={clipboard !== null}
           onPaste={onPaste}
-          onOpenPages={() => setModal("pages")}
+          onOpenProjects={() => setModal("projects")}
           onOpenSettings={() => setModal("settings")}
           onToggleResult={() => setPanelOpen((v) => !v)}
         />
         <ConvertFab
           templates={templates}
           templateId={settings.templateId}
-          disabled={current.page.strokes.length === 0 || templates.length === 0}
+          disabled={canvas.strokes.length === 0 || templates.length === 0}
           busy={converting}
           onSelectTemplate={(templateId) => updateSettings({ templateId })}
           onConvert={onConvert}
@@ -363,7 +431,7 @@ export default function App() {
 
       {showPanel && (
         <ResultPanel
-          key={state.currentId}
+          key={projectId}
           state={result.state}
           onClose={() => setPanelOpen(false)}
           onCancel={onCancel}
@@ -377,7 +445,7 @@ export default function App() {
       {modal === "clear" && (
         <ConfirmDialog
           title="全消去しますか？"
-          message="このページの内容をすべて消去します。「元に戻す」で復元できます。"
+          message="このプロジェクトのキャンバスをすべて消去します。「元に戻す」で復元できます。"
           confirmLabel="消去"
           onConfirm={() => {
             dispatch({ type: "clear" });
@@ -400,19 +468,68 @@ export default function App() {
           onCancel={() => setModal("none")}
         />
       )}
-      {modal === "pages" && (
-        <PageListDialog
-          pages={state.pages.map((e) => e.page)}
-          currentId={state.currentId}
+      {modal === "projects" && (
+        <ProjectListDialog
+          projects={projectList}
+          currentId={projectId}
           onSelect={(id) => {
-            dispatch({ type: "selectPage", id });
-            setModal("none");
+            const p = projectList.find((e) => e.id === id);
+            if (p) openProject(p);
           }}
-          onNewPage={() => {
-            dispatch({ type: "newPage" });
-            setModal("none");
+          onCreate={() => {
+            createProject()
+              .then((p) => {
+                openProject(p);
+                setSnackbar(`「${p.name}」を作りました`);
+              })
+              .catch(() => setSnackbar("プロジェクトを作れませんでした"));
           }}
+          onRename={(p) => setModal({ renameProject: p })}
+          onDelete={(p) => setModal({ deleteProject: p })}
           onClose={() => setModal("none")}
+        />
+      )}
+      {typeof modal === "object" && "renameProject" in modal && (
+        <RenameDialog
+          initial={modal.renameProject.name}
+          onSave={(name) => {
+            renameProject(modal.renameProject.id, name).catch(() => setSnackbar("名前を変更できませんでした"));
+            setModal("projects");
+          }}
+          onCancel={() => setModal("projects")}
+        />
+      )}
+      {typeof modal === "object" && "deleteProject" in modal && (
+        <ConfirmDialog
+          title="プロジェクトを削除しますか？"
+          message={`「${modal.deleteProject.name}」のキャンバス・参考画像・手書きメモをすべて削除します。この操作は元に戻せません。`}
+          confirmLabel="削除"
+          onConfirm={() => {
+            const target = modal.deleteProject;
+            const wasOpen = target.id === projectId;
+            setModal("projects");
+            if (wasOpen) {
+              // 消すプロジェクトの保存待ちは捨てる（消した後に書き戻さないため）
+              window.clearTimeout(saveTimer.current);
+              pendingSave.current = null;
+            }
+            setResults((prev) => {
+              const next = { ...prev };
+              delete next[target.id];
+              return next;
+            });
+            removeProject(target.id)
+              .then((next) => {
+                if (wasOpen) {
+                  selectProject(next.id);
+                  loadProject(next);
+                  setViewerId(null);
+                }
+                setSnackbar(`「${target.name}」を削除しました`);
+              })
+              .catch(() => setSnackbar("削除できませんでした"));
+          }}
+          onCancel={() => setModal("projects")}
         />
       )}
       {modal === "settings" && (

@@ -1,49 +1,62 @@
 /*
- * Material Design 3 を参考にしたスタイル（ライブラリは使わず CSS のみ）
- * 色はシード #415f91（落ち着いた青）から作ったトークン
+ * Apple の Liquid Glass を参考にしたスタイル（ライブラリは使わず CSS のみ）
+ * - 色・角丸などのトークン名は Material Design 3 由来の --md-* のまま、値を iOS / iPadOS の配色にしている
+ * - 浮いている部品（ツールバー・サイドバー・ダイアログなど）はファイル末尾の「Liquid Glass」で半透明のガラスにする
  */
 :root {
-  --md-primary: #415f91;
+  --md-primary: #007aff;
   --md-on-primary: #ffffff;
-  --md-primary-container: #d6e3ff;
-  --md-on-primary-container: #001b3e;
-  --md-secondary-container: #dae2f9;
-  --md-on-secondary-container: #3e4759;
+  --md-primary-container: #007aff;
+  --md-on-primary-container: #ffffff;
+  --md-secondary-container: rgba(0, 122, 255, 0.14);
+  --md-on-secondary-container: #0062cc;
   --md-tertiary-container: #fbd7fc;
-  --md-error: #ba1a1a;
+  --md-error: #ff3b30;
   --md-on-error: #ffffff;
-  --md-error-container: #ffdad6;
-  --md-on-error-container: #93000a;
-  --md-warning-container: #ffdea6;
-  --md-on-warning-container: #5c4200;
-  --md-surface: #f9f9ff;
-  --md-surface-dim: #d9d9e0;
+  --md-error-container: rgba(255, 59, 48, 0.12);
+  --md-on-error-container: #c41e15;
+  --md-warning-container: rgba(255, 204, 0, 0.28);
+  --md-on-warning-container: #6b4f00;
+  --md-surface: #f2f2f7;
+  --md-surface-dim: #d1d1d6;
   --md-surface-container-lowest: #ffffff;
-  --md-surface-container-low: #f3f3fa;
-  --md-surface-container: #ededf4;
-  --md-surface-container-high: #e7e8ee;
-  --md-surface-container-highest: #e2e2e9;
-  --md-on-surface: #191c20;
-  --md-on-surface-variant: #44474e;
-  --md-outline: #74777f;
-  --md-outline-variant: #c4c6d0;
-  --md-inverse-surface: #2e3036;
+  --md-surface-container-low: #f7f7fa;
+  --md-surface-container: #f2f2f7;
+  --md-surface-container-high: #ececf1;
+  --md-surface-container-highest: rgba(118, 118, 128, 0.12);
+  --md-on-surface: #1c1c1e;
+  --md-on-surface-variant: rgba(60, 60, 67, 0.62);
+  --md-outline: rgba(60, 60, 67, 0.36);
+  --md-outline-variant: rgba(60, 60, 67, 0.16);
+  --md-inverse-surface: rgba(28, 28, 30, 0.72);
   --md-inverse-on-surface: #f0f0f7;
-  --md-scrim: rgba(0, 0, 0, 0.32);
+  --md-scrim: rgba(0, 0, 0, 0.18);
 
-  --md-elev-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px 1px rgba(0, 0, 0, 0.15);
-  --md-elev-2: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 6px 2px rgba(0, 0, 0, 0.15);
-  --md-elev-3: 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 8px 3px rgba(0, 0, 0, 0.15);
+  --md-elev-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --md-elev-2: 0 2px 6px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.1);
+  --md-elev-3: 0 4px 12px rgba(0, 0, 0, 0.08), 0 16px 48px rgba(0, 0, 0, 0.16);
 
-  --md-shape-sm: 8px;
-  --md-shape-md: 12px;
-  --md-shape-lg: 16px;
-  --md-shape-xl: 28px;
+  --md-shape-sm: 10px;
+  --md-shape-md: 14px;
+  --md-shape-lg: 22px;
+  --md-shape-xl: 32px;
   --md-shape-full: 9999px;
 
   --md-motion: cubic-bezier(0.2, 0, 0, 1);
 
-  font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+  /* ---- Liquid Glass（半透明の素材。背景をぼかして彩度を上げ、縁に光の反射を入れる） */
+  --glass-bg: rgba(255, 255, 255, 0.52);
+  --glass-bg-thick: rgba(250, 250, 252, 0.76);
+  --glass-blur: blur(22px) saturate(185%);
+  --glass-blur-thick: blur(36px) saturate(190%);
+  /* 縁の反射: 上辺の強いハイライト + 全周の細い光の縁 + 下辺の照り返し */
+  --glass-edge: inset 0 1px 0.5px rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(255, 255, 255, 0.7),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.35);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 28px rgba(0, 0, 0, 0.12);
+  --glass-outline: 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --glass-tint: rgba(0, 122, 255, 0.82);
+
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
     "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
   color: var(--md-on-surface);
   -webkit-font-smoothing: antialiased;
@@ -100,7 +113,7 @@ svg {
 .menu-item,
 .tabs button,
 .segmented button,
-.page-item {
+.project-open {
   position: relative;
   overflow: hidden;
   -webkit-user-select: none;
@@ -117,7 +130,7 @@ svg {
 .menu-item::after,
 .tabs button::after,
 .segmented button::after,
-.page-item::after {
+.project-open::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -136,7 +149,7 @@ svg {
   .menu-item:hover::after,
   .tabs button:hover::after,
   .segmented button:hover::after,
-  .page-item:hover::after {
+  .project-open:hover::after {
     opacity: 0.08;
   }
 }
@@ -149,7 +162,7 @@ svg {
 .menu-item:active::after,
 .tabs button:active::after,
 .segmented button:active::after,
-.page-item:active::after {
+.project-open:active::after {
   opacity: 0.12;
 }
 
@@ -795,30 +808,79 @@ mark.illegible {
 }
 
 /* ---------- ページ一覧 ---------- */
-.page-grid {
+.project-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   padding-top: 4px;
 }
 
-.page-item {
+.project-card,
+.project-new {
+  position: relative;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  width: 176px;
+  padding: 8px;
+  border-radius: var(--md-shape-md);
+}
+
+.project-card.active {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.project-open,
+.project-new {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.project-new {
+  padding: 8px;
   align-items: center;
   gap: 8px;
-  padding: 8px;
-  border: none;
-  border-radius: var(--md-shape-md);
-  background: none;
   font-size: 14px;
   font-weight: 500;
   color: var(--md-on-surface);
 }
 
-.page-item.active {
-  background: var(--md-secondary-container);
-  color: var(--md-on-secondary-container);
+.project-name {
+  margin-top: 4px;
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-meta {
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+}
+
+.project-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.project-actions .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.icon-btn.danger {
+  color: var(--md-error);
 }
 
 .thumb {
@@ -828,13 +890,20 @@ mark.illegible {
   box-shadow: var(--md-elev-1);
 }
 
-.page-new-box {
+.project-new-box {
   display: flex;
   align-items: center;
   justify-content: center;
   border: 2px dashed var(--md-outline-variant);
   border-radius: var(--md-shape-sm);
   color: var(--md-on-surface-variant);
+}
+
+.tool-label.project-label {
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- 設定 ---------- */
@@ -1437,4 +1506,461 @@ mark.illegible {
 .memo-hint {
   margin: 0;
   text-align: center;
+}
+
+
+/* =====================================================================
+ * Liquid Glass
+ * 浮いている部品を半透明のガラスにして、下のキャンバスが透けて見えるようにする。
+ * サイドバー・結果パネルもキャンバスの上に浮かべる（角丸のカード）。
+ * ===================================================================== */
+.glass,
+.toolbar,
+.ref-sidebar,
+.result-panel,
+.dialog,
+.menu,
+.selection-bar,
+.zoom-chip,
+.chip.elevated,
+.ref-viewer,
+.snackbar {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--glass-outline), var(--glass-shadow);
+  border: none;
+}
+
+/* 文字を読む面は厚めのガラス */
+.result-panel,
+.dialog,
+.menu,
+.ref-viewer {
+  background: var(--glass-bg-thick);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
+}
+
+body {
+  background: var(--md-surface);
+}
+
+.canvas-container {
+  background: #f5f5f7;
+}
+
+/* ---- ツールバー: カプセル形 */
+.toolbar {
+  padding: 6px 8px;
+  border-radius: var(--md-shape-full);
+  gap: 2px;
+  z-index: 4;
+}
+
+.toolbar-group + .toolbar-group::before {
+  height: 24px;
+  margin: 0 6px 0 4px;
+  border-radius: 1px;
+}
+
+.tool-btn,
+.icon-btn {
+  border-radius: var(--md-shape-full);
+}
+
+.tool-btn.active,
+.color-btn.active {
+  background: var(--md-secondary-container);
+  color: var(--md-primary);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 122, 255, 0.18);
+}
+
+.color-btn.active .color-dot {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--md-primary);
+}
+
+.tool-label.project-label {
+  font-weight: 600;
+}
+
+/* ---- サイドバー: 左に浮かぶガラスのカード */
+.main-row {
+  position: relative;
+}
+
+.ref-sidebar {
+  position: absolute;
+  z-index: 6;
+  top: calc(env(safe-area-inset-top) + 12px);
+  left: calc(env(safe-area-inset-left) + 12px);
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  width: 160px;
+  padding-top: 8px;
+  padding-left: 0;
+  border-radius: var(--md-shape-xl);
+  overflow: hidden;
+}
+
+.ref-sidebar.drag-over {
+  background: rgba(0, 122, 255, 0.18);
+}
+
+.app.sidebar-open .toolbar,
+.app.sidebar-open .zoom-chip {
+  left: calc(env(safe-area-inset-left) + 184px);
+}
+
+.sidebar-tabs {
+  margin: 0 10px;
+  padding: 3px;
+  background: rgba(118, 118, 128, 0.14);
+}
+
+.sidebar-tabs button.active {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  color: var(--md-on-surface);
+}
+
+.ref-item,
+.memo-thumb {
+  border-radius: var(--md-shape-md);
+}
+
+.ref-item {
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.ref-item.active {
+  box-shadow: 0 0 0 2.5px var(--md-primary);
+}
+
+.ref-empty {
+  border-color: rgba(60, 60, 67, 0.2);
+}
+
+.memo-delete {
+  background: rgba(255, 255, 255, 0.8);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--glass-outline), var(--md-elev-1);
+}
+
+/* ---- 変換ボタン: 色付きのガラス（目立たせる操作） */
+.fab {
+  height: 60px;
+  border-radius: var(--md-shape-full);
+  background: var(--glass-tint);
+  color: #fff;
+  font-weight: 600;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.55), inset 0 0 0 0.5px rgba(255, 255, 255, 0.3),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.2), 0 6px 20px rgba(0, 122, 255, 0.32), 0 1px 3px rgba(0, 0, 0, 0.1);
+  transition: transform 200ms var(--md-motion), box-shadow 200ms var(--md-motion);
+}
+
+.fab:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.fab:disabled {
+  background: var(--glass-bg);
+  color: rgba(60, 60, 67, 0.36);
+  box-shadow: var(--glass-edge), var(--glass-outline), var(--glass-shadow);
+}
+
+.chip {
+  border-radius: var(--md-shape-full);
+}
+
+.chip.elevated,
+.zoom-chip {
+  border-color: transparent;
+}
+
+/* ---- 押したときにガラスが少し縮む（Liquid Glass の手ごたえ） */
+.tool-btn,
+.icon-btn,
+.btn,
+.chip,
+.sel-btn,
+.project-open {
+  transition: transform 160ms var(--md-motion), background 160ms var(--md-motion);
+}
+
+.tool-btn:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.btn:active:not(:disabled),
+.chip:active:not(:disabled),
+.sel-btn:active {
+  transform: scale(0.92);
+}
+
+/* ---- ボタン */
+.btn {
+  font-weight: 600;
+}
+
+.btn-filled {
+  background: var(--md-primary);
+  color: #fff;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.45), 0 2px 8px rgba(0, 122, 255, 0.25);
+}
+
+.btn-tonal {
+  background: rgba(118, 118, 128, 0.14);
+  color: var(--md-primary);
+}
+
+.btn-outlined {
+  border-color: rgba(60, 60, 67, 0.2);
+}
+
+.btn-text {
+  color: var(--md-primary);
+}
+
+.btn-danger,
+.icon-btn.danger,
+.sel-btn.danger {
+  color: var(--md-error);
+}
+
+.btn-danger-filled {
+  background: var(--md-error);
+  color: #fff;
+}
+
+/* ---- メニュー */
+.menu {
+  border-radius: var(--md-shape-lg);
+  padding: 6px;
+}
+
+.menu-item {
+  border-radius: var(--md-shape-sm);
+}
+
+/* ---- 選択中のバー・倍率 */
+.selection-bar {
+  padding: 4px 4px 4px 16px;
+}
+
+.sel-btn {
+  border-radius: var(--md-shape-full);
+}
+
+.sel-btn:active {
+  background: rgba(118, 118, 128, 0.16);
+}
+
+.snackbar {
+  background: var(--md-inverse-surface);
+  color: #fff;
+  border-radius: var(--md-shape-full);
+  padding-left: 20px;
+  padding-right: 20px;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.2), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 8px 28px rgba(0, 0, 0, 0.2);
+}
+
+/* ---- ダイアログ */
+.dialog-backdrop {
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.dialog {
+  border-radius: var(--md-shape-xl);
+  animation: glass-pop 260ms var(--md-motion);
+}
+
+@keyframes glass-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.dialog-title {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+.project-card {
+  border-radius: var(--md-shape-lg);
+}
+
+.project-card.active {
+  background: rgba(0, 122, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 255, 0.25);
+}
+
+.thumb {
+  border-radius: var(--md-shape-md);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
+.project-new-box {
+  border-radius: var(--md-shape-md);
+  border-color: rgba(60, 60, 67, 0.22);
+  background: rgba(255, 255, 255, 0.4);
+}
+
+/* ---- 入力・スイッチ・セグメント（iOS 風） */
+.text-input {
+  border: none;
+  border-radius: var(--md-shape-sm);
+  background: rgba(118, 118, 128, 0.12);
+}
+
+.text-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.35);
+}
+
+.switch {
+  border: none;
+  background: rgba(120, 120, 128, 0.2);
+}
+
+.switch::before {
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+
+.switch:checked {
+  background: #34c759;
+}
+
+.switch:checked::before {
+  background: #fff;
+}
+
+.segmented {
+  padding: 2px;
+  border: none;
+  background: rgba(118, 118, 128, 0.12);
+}
+
+.segmented button {
+  border: none;
+  border-radius: var(--md-shape-full);
+}
+
+.segmented button + button {
+  border-left: none;
+}
+
+.segmented button.active {
+  background: #fff;
+  color: var(--md-on-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+
+.key-message.ok {
+  background: rgba(52, 199, 89, 0.14);
+  color: #1d7a36;
+}
+
+/* ---- 参考画像のポップアップ */
+.ref-viewer {
+  border-radius: var(--md-shape-xl);
+}
+
+.ref-viewer.annotating {
+  box-shadow: var(--glass-edge), var(--glass-shadow), 0 0 0 2.5px var(--md-primary);
+}
+
+.ref-viewer-body {
+  border-radius: var(--md-shape-lg);
+}
+
+/* ---- 結果パネル: 右（縦向きは下）に浮かぶガラスのカード */
+.result-panel {
+  position: absolute;
+  z-index: 7;
+  top: calc(env(safe-area-inset-top) + 12px);
+  right: calc(env(safe-area-inset-right) + 12px);
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  padding: 0;
+  border-radius: var(--md-shape-xl);
+  overflow: hidden;
+}
+
+.result-body {
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+}
+
+.tabs button.active::before {
+  border-radius: 3px;
+}
+
+.app.with-panel .toolbar {
+  right: calc(min(46vw, 560px) + 36px);
+}
+
+.app.with-panel .convert-cluster {
+  right: calc(env(safe-area-inset-right) + min(46vw, 560px) + 44px);
+}
+
+@media (orientation: portrait) {
+  .result-panel {
+    top: auto;
+    left: calc(env(safe-area-inset-left) + 8px);
+    right: calc(env(safe-area-inset-right) + 8px);
+    bottom: calc(env(safe-area-inset-bottom) + 8px);
+    width: auto;
+    height: 55%;
+    margin-top: 0;
+    border-radius: var(--md-shape-xl);
+  }
+
+  .app.with-panel .toolbar {
+    right: 12px;
+  }
+
+  .app.with-panel .convert-cluster {
+    right: calc(env(safe-area-inset-right) + 20px);
+    bottom: calc(55% + 24px);
+  }
+}
+
+/* ---- ガラスを使えない・透明感を減らす設定の端末では不透明にする */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .toolbar,
+  .ref-sidebar,
+  .selection-bar,
+  .zoom-chip,
+  .chip.elevated {
+    background: rgba(250, 250, 252, 0.96);
+  }
+
+  .result-panel,
+  .dialog,
+  .menu,
+  .ref-viewer {
+    background: #fafafc;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .toolbar,
+  .ref-sidebar,
+  .selection-bar,
+  .zoom-chip,
+  .chip.elevated,
+  .result-panel,
+  .dialog,
+  .menu,
+  .ref-viewer {
+    background: #fafafc;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }

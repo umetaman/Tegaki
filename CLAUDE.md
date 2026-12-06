@@ -15,7 +15,8 @@
   - Gemini: REST API `generateContent`（キーは `x-goog-api-key` ヘッダー）
   - OpenAI 互換: Chat Completions。接続先 URL を変えればローカル LLM（Ollama 等。CORS 許可が必要）も可
 - Markdown 表示: `marked` + `DOMPurify`（AI の出力は必ずサニタイズしてから HTML にする）
-- デザイン: Material Design 3 を参考にした自前の CSS（`web/src/index.css` の `--md-*` トークン）。UI ライブラリは使わない
+- デザイン: Apple の Liquid Glass を参考にした自前の CSS（`web/src/index.css`）。トークン名は M3 由来の `--md-*` のまま値を iOS 配色にし、ガラスは `--glass-*`（`backdrop-filter`）。浮いている部品の見た目はファイル末尾の「Liquid Glass」節でまとめて上書きしている。UI ライブラリは使わない
+  - サイドバー・結果パネルもキャンバスの上に浮かぶカード（`position: absolute`）。重なりを避けるため `.app.sidebar-open` / `.app.with-panel` でツールバー等をずらす
 - PWA: `vite-plugin-pwa`（Phase 4 で導入）
 - パッケージマネージャー: npm
 
@@ -55,10 +56,11 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
   - `Stroke.w` は拡大中に書いた線の太さ倍率（`1 / s`）
   - 曲線は centripetal Catmull-Rom（点の間隔が不揃いでも角が出ない）。太さは前後のサンプルで平均して筆圧の揺れをならす
   - 蛍光マーカー（`pen: "marker"`、色は `MarkerColor`）は `multiply` で塗る。書いている途中は live 層に `mix-blend-mode: multiply` を付ける
-- コピー・貼り付け: `canvas/clipboard.ts` の `toSnippet`（左上を原点にそろえる）／`placeSnippet`（新しい id で配置）。貼り付けは reducer `addStrokes` → `CanvasApi.selectWhenAdded` で選択状態にする。手書きメモのストックは `state/snippets.ts`（IndexedDB `snippets`、DB v3）
+- コピー・貼り付け: `canvas/clipboard.ts` の `toSnippet`（左上を原点にそろえる）／`placeSnippet`（新しい id で配置）。貼り付けは reducer `addStrokes` → `CanvasApi.selectWhenAdded` で選択状態にする。手書きメモのストックは `state/snippets.ts`（IndexedDB `snippets`）
 - 参考画像への書き込みは `RefViewer` が `HandwritingCanvas` を `underlay`（下敷き画像）付きで再利用する。`readOnly` のときはペン・マウスでも移動だけ
 - 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki" v2、ストア `refImages` と `secrets`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
-- ページと Undo/Redo は `web/src/state/pages.ts` の reducer（メモリ上のみ。IndexedDB 保存は Phase 3）
+- プロジェクト（キャンバス1枚 + 参考画像 + メモ）は `state/projects.ts`（IndexedDB `projects`、DB v4。開いている id は localStorage `tegaki.currentProject.v1`）。参考画像・メモは `projectId` を持ち、持たない古いデータは `LEGACY_PROJECT_ID` のもの
+- 開いているキャンバスと Undo/Redo は `state/canvasHistory.ts` の reducer（履歴はメモリ上のみ）。`App.tsx` が 0.4 秒遅らせて自動保存し、切り替え・pagehide の前にすぐ保存する
 - 変換: `web/src/canvas/export.ts` で PNG 化 → `ai/convert.ts`（キー取得・プロンプト組み立て・90 秒タイムアウト）→ `ai/providers.ts` の `generate()`。変換結果も Phase 3 まではメモリ上のみ
   - プロンプトは `ai/prompts.ts` が `import.meta.glob` で `prompts/` をビルド時に取り込む
   - 新しい生成 AI を足すときは `ai/providers.ts` に generate/testConnection の分岐を足し、`ai/types.ts` の `ProviderId` に追加。CSP の `connect-src`（`web/vite.config.ts`）にも接続先を足す

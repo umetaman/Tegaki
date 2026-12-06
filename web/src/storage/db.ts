@@ -3,13 +3,15 @@
  * Phase 3 でページや変換履歴のストアを足すときは DB_VERSION を上げ、onupgradeneeded に追記する。
  */
 const DB_NAME = "tegaki";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export const STORE_REF_IMAGES = "refImages";
 /** 暗号化した API キーと、その暗号鍵（v2 で追加） */
 export const STORE_SECRETS = "secrets";
 /** ストックした手書きメモ（v3 で追加） */
 export const STORE_SNIPPETS = "snippets";
+/** プロジェクト（名前とキャンバスのストローク。v4 で追加） */
+export const STORE_PROJECTS = "projects";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -26,6 +28,9 @@ export function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_SNIPPETS)) {
         db.createObjectStore(STORE_SNIPPETS, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(STORE_PROJECTS)) {
+        db.createObjectStore(STORE_PROJECTS, { keyPath: "id" });
       }
     };
     req.onsuccess = () => {

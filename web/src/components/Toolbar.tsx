@@ -23,7 +23,7 @@ interface Props {
   penType: PenType;
   canUndo: boolean;
   canRedo: boolean;
-  pageLabel: string;
+  projectName: string;
   hasResult: boolean;
   resultOpen: boolean;
   refSidebarOpen: boolean;
@@ -38,7 +38,7 @@ interface Props {
   onClear: () => void;
   canPaste: boolean;
   onPaste: () => void;
-  onOpenPages: () => void;
+  onOpenProjects: () => void;
   onOpenSettings: () => void;
   onToggleResult: () => void;
   onToggleRefSidebar: () => void;
@@ -185,9 +185,9 @@ export function Toolbar(props: Props) {
             <ArticleIcon />
           </button>
         )}
-        <button className="tool-btn wide" onClick={props.onOpenPages} aria-label="ページ一覧">
+        <button className="tool-btn wide" onClick={props.onOpenProjects} aria-label={`プロジェクト一覧（開いているのは「${props.projectName}」）`}>
           <PagesIcon />
-          <span className="tool-label">{props.pageLabel}</span>
+          <span className="tool-label project-label">{props.projectName}</span>
         </button>
         <button className="tool-btn" onClick={props.onOpenSettings} aria-label="設定">
           <SettingsIcon />

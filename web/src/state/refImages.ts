@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Stroke } from "../canvas/types";
 import { clearStore, get, getAll, put, remove, STORE_REF_IMAGES } from "../storage/db";
+import { projectOf } from "./projects";
 
 /** IndexedDB に保存する参考画像 */
 interface RefImageRecord {
   id: string;
+  /** 属するプロジェクト（プロジェクト機能より前のデータにはない） */
+  projectId?: string;
   name: string;
   createdAt: number;
   width: number;
@@ -85,7 +88,7 @@ function resizeToBlob(
 }
 
 /** 大きすぎる写真は縮小して保存容量を抑える（透過のある PNG はそのまま PNG で） */
-async function processFile(file: File): Promise<RefImageRecord> {
+async function processFile(file: File, projectId: string): Promise<RefImageRecord> {
   const src = await decode(file);
   const type = file.type === "image/png" ? "image/png" : "image/jpeg";
   const main = await resizeToBlob(src, MAX_IMAGE_SIDE, type, 0.9);
@@ -93,6 +96,7 @@ async function processFile(file: File): Promise<RefImageRecord> {
   if ("close" in src && typeof src.close === "function") src.close();
   return {
     id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    projectId,
     name: file.name || "画像",
     createdAt: Date.now(),
     width: main.width,
@@ -115,8 +119,8 @@ function toView(r: RefImageRecord): RefImage {
   };
 }
 
-/** 参考画像の一覧（IndexedDB に保存。オフラインでも見られる） */
-export function useRefImages() {
+/** 開いているプロジェクトの参考画像の一覧（IndexedDB に保存。オフラインでも見られる） */
+export function useRefImages(projectId: string | null) {
   const [images, setImages] = useState<RefImage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const imagesRef = useRef<RefImage[]>([]);
@@ -125,20 +129,28 @@ export function useRefImages() {
   }, [images]);
 
   useEffect(() => {
+    if (!projectId) return;
     let cancelled = false;
     getAll<RefImageRecord>(STORE_REF_IMAGES)
       .then((records) => {
         if (cancelled) return;
-        setImages(records.sort((a, b) => b.createdAt - a.createdAt).map(toView));
+        setImages(
+          records
+            .filter((r) => projectOf(r) === projectId)
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .map(toView),
+        );
       })
       .catch(() => setError("保存した参考画像を読み込めませんでした"));
     return () => {
       cancelled = true;
       for (const img of imagesRef.current) URL.revokeObjectURL(img.thumbUrl);
+      setImages([]);
     };
-  }, []);
+  }, [projectId]);
 
   const addFiles = useCallback(async (files: File[]) => {
+    if (!projectId) return { added: 0, failed: files.length };
     const added: RefImage[] = [];
     let failed = 0;
     for (const f of files) {
@@ -147,7 +159,7 @@ export function useRefImages() {
         continue;
       }
       try {
-        const rec = await processFile(f);
+        const rec = await processFile(f, projectId);
         await put(STORE_REF_IMAGES, rec);
         added.push(toView(rec));
       } catch {
@@ -156,7 +168,7 @@ export function useRefImages() {
     }
     if (added.length > 0) setImages((prev) => [...added.reverse(), ...prev]);
     return { added: added.length, failed };
-  }, []);
+  }, [projectId]);
 
   const removeImage = useCallback(async (id: string) => {
     await remove(STORE_REF_IMAGES, id);
@@ -179,7 +191,7 @@ export function useRefImages() {
     if (rec) await put(STORE_REF_IMAGES, { ...rec, strokes });
   }, []);
 
-  /** 参考画像をすべて削除する（書き込みも含む） */
+  /** すべてのプロジェクトの参考画像を削除する（書き込みも含む） */
   const clearAll = useCallback(async () => {
     await clearStore(STORE_REF_IMAGES);
     setImages((prev) => {
