@@ -40,6 +40,8 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
 - `npm run preview` — ビルド結果の確認（:4173。CSP 付きの本番と同じ状態）
 - `npm run typecheck` / `npm run lint` — 型チェックとリント
 
+公開: GitHub Pages（https://umetaman.github.io/tegaki-spec/）。`master` に push すると `.github/workflows/deploy.yml` がリント・ビルドして公開する。リポジトリは public なので、秘密情報をコミットしないこと
+
 ## 実装メモ
 
 - 手書きの中核は `web/src/canvas/engine.ts`（`CanvasEngine`）。React から切り離し、ネイティブ Pointer Events で処理する
