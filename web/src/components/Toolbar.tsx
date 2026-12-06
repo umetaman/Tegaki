@@ -1,24 +1,41 @@
-import { COLOR_VALUES, type PenColor, type PenSize, type Tool } from "../canvas/types";
-import { ArticleIcon, EraserIcon, PagesIcon, RedoIcon, SettingsIcon, TrashIcon, UndoIcon } from "./icons";
+import { COLOR_VALUES, type PenColor, type PenSize, type PenType, type Tool } from "../canvas/types";
+import {
+  ArticleIcon,
+  BallpointIcon,
+  BrushPenIcon,
+  EraserIcon,
+  ImagesIcon,
+  LassoIcon,
+  PagesIcon,
+  RedoIcon,
+  SettingsIcon,
+  TrashIcon,
+  UndoIcon,
+} from "./icons";
 
 interface Props {
   tool: Tool;
   color: PenColor;
   size: PenSize;
+  penType: PenType;
   canUndo: boolean;
   canRedo: boolean;
   pageLabel: string;
   hasResult: boolean;
   resultOpen: boolean;
+  refSidebarOpen: boolean;
+  onSelectPenType: (pen: PenType) => void;
   onSelectPen: (color: PenColor) => void;
   onSelectSize: (size: PenSize) => void;
   onSelectEraser: () => void;
+  onSelectLasso: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onClear: () => void;
   onOpenPages: () => void;
   onOpenSettings: () => void;
   onToggleResult: () => void;
+  onToggleRefSidebar: () => void;
 }
 
 const COLORS: { id: PenColor; label: string }[] = [
@@ -28,17 +45,62 @@ const COLORS: { id: PenColor; label: string }[] = [
 ];
 
 export function Toolbar(props: Props) {
-  const { tool, color, size } = props;
+  const { tool, color, size, penType } = props;
+  const penActive = tool === "pen";
   return (
     <div className="toolbar" role="toolbar" aria-label="ツール">
+      <div className="toolbar-group">
+        <button
+          className={`tool-btn ${props.refSidebarOpen ? "active" : ""}`}
+          onClick={props.onToggleRefSidebar}
+          aria-label="参考画像"
+          aria-pressed={props.refSidebarOpen}
+        >
+          <ImagesIcon />
+        </button>
+      </div>
+      <div className="toolbar-group">
+        <button
+          className={`tool-btn ${penActive && penType === "ballpoint" ? "active" : ""}`}
+          onClick={() => props.onSelectPenType("ballpoint")}
+          aria-label="ボールペン"
+          aria-pressed={penActive && penType === "ballpoint"}
+        >
+          <BallpointIcon />
+        </button>
+        <button
+          className={`tool-btn ${penActive && penType === "pressure" ? "active" : ""}`}
+          onClick={() => props.onSelectPenType("pressure")}
+          aria-label="筆圧ペン"
+          aria-pressed={penActive && penType === "pressure"}
+        >
+          <BrushPenIcon />
+        </button>
+        <button
+          className={`tool-btn ${tool === "eraser" ? "active" : ""}`}
+          onClick={props.onSelectEraser}
+          aria-label="消しゴム"
+          aria-pressed={tool === "eraser"}
+        >
+          <EraserIcon />
+        </button>
+        <button
+          className={`tool-btn ${tool === "lasso" ? "active" : ""}`}
+          onClick={props.onSelectLasso}
+          aria-label="投げ縄選択"
+          aria-pressed={tool === "lasso"}
+        >
+          <LassoIcon />
+        </button>
+      </div>
       <div className="toolbar-group">
         {COLORS.map((c) => (
           <button
             key={c.id}
-            className={`tool-btn color-btn ${tool === "pen" && color === c.id ? "active" : ""}`}
+            className={`tool-btn color-btn ${color === c.id ? "active" : ""}`}
             onClick={() => props.onSelectPen(c.id)}
-            aria-label={`ペン（${c.label}）`}
-            aria-pressed={tool === "pen" && color === c.id}
+            aria-label={`色（${c.label}）`}
+            aria-pressed={color === c.id}
           >
             <span className="color-dot" style={{ background: COLOR_VALUES[c.id] }} />
           </button>
@@ -60,14 +122,6 @@ export function Toolbar(props: Props) {
           aria-pressed={size === "thick"}
         >
           <span className="size-line" style={{ height: 5 }} />
-        </button>
-        <button
-          className={`tool-btn ${tool === "eraser" ? "active" : ""}`}
-          onClick={props.onSelectEraser}
-          aria-label="消しゴム"
-          aria-pressed={tool === "eraser"}
-        >
-          <EraserIcon />
         </button>
       </div>
       <div className="toolbar-group">

@@ -16,6 +16,7 @@ export interface PagesState {
 export type PagesAction =
   | { type: "addStroke"; stroke: Stroke }
   | { type: "erase"; ids: string[] }
+  | { type: "replaceStrokes"; strokes: Stroke[] }
   | { type: "clear" }
   | { type: "undo" }
   | { type: "redo" }
@@ -61,6 +62,10 @@ export function pagesReducer(state: PagesState, action: PagesAction): PagesState
         const next = e.page.strokes.filter((s) => !ids.has(s.id));
         return next.length === e.page.strokes.length ? e : commit(e, next);
       });
+    }
+    case "replaceStrokes": {
+      const byId = new Map(action.strokes.map((s) => [s.id, s]));
+      return updateCurrent(state, (e) => commit(e, e.page.strokes.map((s) => byId.get(s.id) ?? s)));
     }
     case "clear":
       return updateCurrent(state, (e) => (e.page.strokes.length === 0 ? e : commit(e, [])));

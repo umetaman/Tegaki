@@ -1,4 +1,4 @@
-import { strokeBounds, widthAt } from "./render";
+import { radiusAt, strokeBounds } from "./render";
 import type { Point, Stroke } from "./types";
 
 function distToSegmentSq(px: number, py: number, a: Point, b: Point): number {
@@ -20,13 +20,13 @@ export function strokeHit(stroke: Stroke, x: number, y: number, radius: number):
   }
   const pts = stroke.points;
   if (pts.length === 1) {
-    const r = radius + widthAt(stroke.size, pts[0].p) / 2;
+    const r = radius + radiusAt(stroke, pts[0].p);
     const dx = pts[0].x - x;
     const dy = pts[0].y - y;
     return dx * dx + dy * dy <= r * r;
   }
   for (let i = 1; i < pts.length; i++) {
-    const r = radius + widthAt(stroke.size, pts[i].p) / 2;
+    const r = radius + radiusAt(stroke, pts[i].p);
     if (distToSegmentSq(x, y, pts[i - 1], pts[i]) <= r * r) return true;
   }
   return false;

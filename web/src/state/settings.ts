@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { Background, PenColor, PenSize, Tool } from "../canvas/types";
+import type { Background, PenColor, PenSize, PenType, PressureCurve, Smoothing, Tool } from "../canvas/types";
 
 export interface Settings {
   fingerDraws: boolean;
@@ -7,6 +7,10 @@ export interface Settings {
   tool: Tool;
   color: PenColor;
   size: PenSize;
+  penType: PenType;
+  pressureCurve: PressureCurve;
+  smoothing: Smoothing;
+  refSidebarOpen: boolean;
   templateId: string;
 }
 
@@ -18,6 +22,10 @@ const DEFAULTS: Settings = {
   tool: "pen",
   color: "black",
   size: "thin",
+  penType: "pressure",
+  pressureCurve: "normal",
+  smoothing: "low",
+  refSidebarOpen: false,
   templateId: "spec",
 };
 

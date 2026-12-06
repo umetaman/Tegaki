@@ -1,12 +1,15 @@
 import { strokeHit } from "./hitTest";
-import { applyStrokeStyle, drawPageBackground, drawSegment, drawStroke, strokeBounds, widthAt } from "./render";
+import { drawBackground, drawLiveStroke, drawStroke, strokeBounds, type Bounds } from "./render";
 import {
-  PAGE_HEIGHT,
-  PAGE_WIDTH,
+  PRESSURE_GAMMA,
+  STREAMLINE,
   type Background,
   type PenColor,
   type PenSize,
+  type PenType,
   type Point,
+  type PressureCurve,
+  type Smoothing,
   type Stroke,
   type Tool,
 } from "./types";
@@ -15,40 +18,80 @@ export interface EngineOptions {
   tool: Tool;
   color: PenColor;
   size: PenSize;
-  /** true なら指でも描く（このとき移動は2本指） */
+  penType: PenType;
+  pressureCurve: PressureCurve;
+  smoothing: Smoothing;
+  /** true なら指でも描く（このとき移動・拡大は2本指） */
   fingerDraws: boolean;
   background: Background;
   onStrokeEnd: (stroke: Stroke) => void;
   onErase: (strokeIds: string[]) => void;
+  /** 投げ縄で移動・拡大縮小したストローク（id は元と同じ） */
+  onTransform: (strokes: Stroke[]) => void;
+  onSelectionChange: (count: number) => void;
+  onZoomChange: (scale: number) => void;
 }
 
-/** ツールバーの下にページ上端が来るようにする余白 */
-const TOP_MARGIN = 84;
-const SIDE_MARGIN = 24;
-const BOTTOM_MARGIN = 120;
-const DESK_COLOR = "#ededf4";
-const ERASER_RADIUS = 10;
+const MIN_SCALE = 0.2;
+const MAX_SCALE = 5;
+const ERASER_RADIUS = 10; // 画面上の px
+const HANDLE_RADIUS = 9; // 画面上の px（見た目）
+const HANDLE_HIT = 26; // 画面上の px（当たり判定）
+/** 筆圧のない入力（マウス・指）で筆圧ペンを使うとき、この速さ（画面 px/ms）で最も細くなる */
+const SPEED_FOR_THINNEST = 2.2;
+const SELECT_COLOR = "#415f91";
+
+interface View {
+  /** 画面左上に対応するキャンバス座標 */
+  x: number;
+  y: number;
+  /** 表示倍率 */
+  s: number;
+}
 
 interface DrawingState {
   pointerId: number;
   pointerType: string;
   stroke: Stroke;
+  streamline: number;
+  /** 補正前の最新のペン先（確定前の描画で、補正による遅れを埋めるのに使う） */
+  rawTip: Point;
+  /** 予測イベントによるペン先の先読み（描画だけに使い、保存しない） */
+  predicted: Point[];
+  lastTime: number;
+  lastScreen: { x: number; y: number };
+  simulatedPressure: number;
 }
 
-interface ErasingState {
-  pointerId: number;
-  last: { x: number; y: number } | null;
+/** x' = x * s + tx, y' = y * s + ty */
+interface Affine {
+  s: number;
+  tx: number;
+  ty: number;
 }
+
+interface Selection {
+  ids: Set<string>;
+  strokes: Stroke[];
+  bounds: Bounds;
+  m: Affine;
+}
+
+type SelectionDrag =
+  | { kind: "move"; pointerId: number; start: { x: number; y: number }; m0: Affine }
+  | { kind: "scale"; pointerId: number; anchor: { x: number; y: number }; startDist: number; m0: Affine };
+
+const IDENTITY: Affine = { s: 1, tx: 0, ty: 0 };
 
 let idCounter = 0;
 const newId = () => `s${Date.now().toString(36)}${(idCounter++).toString(36)}`;
 
 /**
- * 手書きキャンバスの描画と入力処理。
+ * 手書きキャンバス（無制限・拡大縮小可）の描画と入力処理。
  * React の再レンダリングとは切り離し、ネイティブの Pointer Events で直接扱う（遅延を抑えるため）。
  *
- * - base: 背景 + 確定済みストローク
- * - live: 書いている途中のストローク（毎回全体を描き直さない）
+ * - base: 背景 + 確定済みストローク（ストロークごとのパスはキャッシュ）
+ * - live: 書いている途中のストローク、投げ縄、選択中のストローク（1フレームに1回だけ描き直す）
  */
 export class CanvasEngine {
   private readonly baseCtx: CanvasRenderingContext2D;
@@ -57,8 +100,7 @@ export class CanvasEngine {
   private dpr = 1;
   private viewW = 0;
   private viewH = 0;
-  /** 画面左上に対応するページ座標（倍率は 1 固定） */
-  private offset = { x: 0, y: -TOP_MARGIN };
+  private view: View = { x: -24, y: -84, s: 1 };
 
   private strokes: Stroke[] = [];
   /** 消しゴムで消している途中（確定前）のストローク */
@@ -66,11 +108,17 @@ export class CanvasEngine {
   private lastCommittedId: string | null = null;
 
   private drawing: DrawingState | null = null;
-  private erasing: ErasingState | null = null;
+  private erasing: { pointerId: number; last: { x: number; y: number } | null } | null = null;
+  private eraserCursor: { x: number; y: number } | null = null;
+  private lasso: { pointerId: number; pointerType: string; path: { x: number; y: number }[] } | null = null;
+  private selection: Selection | null = null;
+  private selDrag: SelectionDrag | null = null;
+
   private touches = new Map<number, { x: number; y: number }>();
-  private panLast: { x: number; y: number } | null = null;
+  private gesture: { cx: number; cy: number; dist: number; view: View } | null = null;
   private penDown = false;
   private redrawRequested = false;
+  private liveRequested = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -111,7 +159,9 @@ export class CanvasEngine {
 
   setOptions(opts: EngineOptions) {
     const bgChanged = opts.background !== this.opts.background;
+    const toolChanged = opts.tool !== this.opts.tool;
     this.opts = opts;
+    if (toolChanged && this.selection) this.clearSelection();
     if (bgChanged) this.requestRedraw();
   }
 
@@ -126,7 +176,50 @@ export class CanvasEngine {
       strokes[strokes.length - 1].id === this.lastCommittedId &&
       (prev.length === 0 || strokes[strokes.length - 2] === prev[prev.length - 1]);
     this.lastCommittedId = null;
+    if (this.selection) this.refreshSelection();
     if (!appendedOnlyMine) this.requestRedraw();
+  }
+
+  /** 選択中のストロークを削除する */
+  deleteSelection() {
+    const sel = this.selection;
+    if (!sel) return;
+    this.setSelection(null);
+    this.opts.onErase([...sel.ids]);
+  }
+
+  clearSelection() {
+    this.setSelection(null);
+  }
+
+  /** 表示倍率を 100% に戻す（画面中央を基準に） */
+  resetZoom() {
+    this.zoomAt(1, this.viewW / 2, this.viewH / 2);
+  }
+
+  // ---------------------------------------------------------------- 座標
+
+  private toCanvas(sx: number, sy: number) {
+    return { x: sx / this.view.s + this.view.x, y: sy / this.view.s + this.view.y };
+  }
+
+  private screenPos(e: { clientX: number; clientY: number }) {
+    const rect = this.live.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  private canvasPos(e: { clientX: number; clientY: number }) {
+    const p = this.screenPos(e);
+    return this.toCanvas(p.x, p.y);
+  }
+
+  private zoomAt(scale: number, sx: number, sy: number) {
+    const s = clamp(scale, MIN_SCALE, MAX_SCALE);
+    const anchor = this.toCanvas(sx, sy);
+    const prevS = this.view.s;
+    this.view = { x: anchor.x - sx / s, y: anchor.y - sy / s, s };
+    if (Math.round(prevS * 100) !== Math.round(s * 100)) this.opts.onZoomChange(s);
+    this.requestRedraw();
   }
 
   // ---------------------------------------------------------------- 表示
@@ -142,23 +235,17 @@ export class CanvasEngine {
       c.style.width = `${rect.width}px`;
       c.style.height = `${rect.height}px`;
     }
-    this.clampOffset();
     this.redraw();
   }
 
-  private clampOffset() {
-    const o = this.offset;
-    if (this.viewW >= PAGE_WIDTH + SIDE_MARGIN * 2) {
-      o.x = -(this.viewW - PAGE_WIDTH) / 2;
-    } else {
-      o.x = clamp(o.x, -SIDE_MARGIN, PAGE_WIDTH + SIDE_MARGIN - this.viewW);
-    }
-    o.y = clamp(o.y, -TOP_MARGIN, Math.max(-TOP_MARGIN, PAGE_HEIGHT + BOTTOM_MARGIN - this.viewH));
+  private applyViewTransform(ctx: CanvasRenderingContext2D) {
+    const k = this.dpr * this.view.s;
+    ctx.setTransform(k, 0, 0, k, -this.view.x * k, -this.view.y * k);
   }
 
-  private applyPageTransform(ctx: CanvasRenderingContext2D) {
-    const d = this.dpr;
-    ctx.setTransform(d, 0, 0, d, -this.offset.x * d, -this.offset.y * d);
+  private visibleBounds(): Bounds {
+    const { x, y, s } = this.view;
+    return { minX: x, minY: y, maxX: x + this.viewW / s, maxY: y + this.viewH / s };
   }
 
   private requestRedraw() {
@@ -170,43 +257,31 @@ export class CanvasEngine {
     });
   }
 
+  private requestLive() {
+    if (this.liveRequested) return;
+    this.liveRequested = true;
+    requestAnimationFrame(() => {
+      this.liveRequested = false;
+      this.renderLive();
+    });
+  }
+
   private redraw() {
     const ctx = this.baseCtx;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = DESK_COLOR;
-    ctx.fillRect(0, 0, this.base.width, this.base.height);
-
-    this.applyPageTransform(ctx);
-    const visible = {
-      minX: this.offset.x,
-      minY: this.offset.y,
-      maxX: this.offset.x + this.viewW,
-      maxY: this.offset.y + this.viewH,
-    };
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.12)";
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-    ctx.restore();
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-    ctx.clip();
-    drawPageBackground(ctx, this.opts.background, visible);
+    this.applyViewTransform(ctx);
+    const visible = this.visibleBounds();
+    drawBackground(ctx, this.opts.background, visible, this.view.s);
+    const selected = this.selection?.ids;
     for (const s of this.strokes) {
-      if (this.hidden.has(s.id)) continue;
+      if (this.hidden.has(s.id) || selected?.has(s.id)) continue;
       const b = strokeBounds(s);
       if (b.maxX < visible.minX || b.minX > visible.maxX || b.maxY < visible.minY || b.minY > visible.maxY) {
         continue;
       }
       drawStroke(ctx, s);
     }
-    ctx.restore();
-
-    // パン中に書きかけのストロークがあれば live も描き直す
-    this.redrawLive();
+    // パン・拡大中も書きかけの線や選択は live 側で描き直す
+    this.renderLive();
   }
 
   private clearLive() {
@@ -215,23 +290,76 @@ export class CanvasEngine {
     ctx.clearRect(0, 0, this.live.width, this.live.height);
   }
 
-  private redrawLive() {
+  private renderLive() {
     this.clearLive();
-    if (!this.drawing) return;
     const ctx = this.liveCtx;
-    this.applyPageTransform(ctx);
-    drawStroke(ctx, this.drawing.stroke);
+    this.applyViewTransform(ctx);
+    const px = 1 / this.view.s; // 画面上の 1px
+
+    if (this.selection) this.renderSelection(ctx, px);
+
+    if (this.drawing) {
+      const d = this.drawing;
+      drawLiveStroke(ctx, d.stroke, [d.rawTip, ...d.predicted]);
+    } else if (this.lasso && this.lasso.path.length > 1) {
+      const path = this.lasso.path;
+      ctx.beginPath();
+      ctx.moveTo(path[0].x, path[0].y);
+      for (const p of path) ctx.lineTo(p.x, p.y);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(65, 95, 145, 0.08)";
+      ctx.fill();
+      ctx.setLineDash([6 * px, 5 * px]);
+      ctx.lineWidth = 1.5 * px;
+      ctx.strokeStyle = SELECT_COLOR;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (this.eraserCursor) {
+      const pt = this.eraserCursor;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, ERASER_RADIUS * px, 0, Math.PI * 2);
+      ctx.lineWidth = 1.5 * px;
+      ctx.strokeStyle = "rgba(60,60,60,0.6)";
+      ctx.stroke();
+    }
   }
 
-  // ---------------------------------------------------------------- 入力
+  private renderSelection(ctx: CanvasRenderingContext2D, px: number) {
+    const sel = this.selection!;
+    const { s, tx, ty } = sel.m;
+    ctx.save();
+    ctx.transform(s, 0, 0, s, tx, ty);
+    for (const st of sel.strokes) drawStroke(ctx, st);
+    ctx.restore();
 
-  private toPage(e: PointerEvent): Point {
-    const rect = this.live.getBoundingClientRect();
-    const x = e.clientX - rect.left + this.offset.x;
-    const y = e.clientY - rect.top + this.offset.y;
-    let p = 0.5;
-    if (e.pointerType === "pen") p = e.pressure > 0 ? e.pressure : 0.1;
-    return { x, y, p };
+    const r = this.selectionRect();
+    const pad = 6 * px;
+    ctx.setLineDash([6 * px, 4 * px]);
+    ctx.lineWidth = 1.5 * px;
+    ctx.strokeStyle = SELECT_COLOR;
+    ctx.strokeRect(r.minX - pad, r.minY - pad, r.maxX - r.minX + pad * 2, r.maxY - r.minY + pad * 2);
+    ctx.setLineDash([]);
+    for (const h of this.handles()) {
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, HANDLE_RADIUS * px, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2.5 * px;
+      ctx.strokeStyle = SELECT_COLOR;
+      ctx.stroke();
+    }
+  }
+
+  // ---------------------------------------------------------------- 入力（振り分け）
+
+  /** ペン・マウスの筆圧に感度カーブを掛ける */
+  private penPressure(e: PointerEvent): number {
+    const raw = e.pressure > 0 ? e.pressure : 0.05;
+    return Math.pow(Math.min(1, raw), PRESSURE_GAMMA[this.opts.pressureCurve]);
+  }
+
+  private busy() {
+    return Boolean(this.drawing || this.erasing || this.lasso || this.selDrag);
   }
 
   private onPointerDown = (e: PointerEvent) => {
@@ -239,25 +367,24 @@ export class CanvasEngine {
 
     if (e.pointerType === "touch") {
       if (this.penDown) return; // ペンで書いている間の手のひらは無視
-      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.touches.set(e.pointerId, this.screenPos(e));
       this.capture(e.pointerId);
-      if (this.opts.fingerDraws && this.touches.size === 1 && !this.drawing && !this.erasing) {
+      if (this.opts.fingerDraws && this.touches.size === 1 && !this.busy()) {
         this.startInput(e, this.opts.tool);
         return;
       }
-      // 2本目の指が来たら、指で書きかけていた線は取り消してパンに切り替える
-      if (this.drawing?.pointerType === "touch") this.cancelDrawing();
-      if (this.erasing && this.touches.has(this.erasing.pointerId)) this.finishErasing();
-      this.panLast = this.touchCentroid();
+      // 2本目の指が来たら、指で始めた操作は取り消してパン・ズームに切り替える
+      this.cancelTouchInput();
+      this.beginGesture();
       return;
     }
 
     if (e.pointerType === "mouse" && e.button !== 0) return;
     // ペン（またはマウス）優先: 指の操作はすべて中断
-    if (this.drawing?.pointerType === "touch") this.cancelDrawing();
+    this.cancelTouchInput();
     this.touches.clear();
-    this.panLast = null;
-    if (this.drawing || this.erasing) return;
+    this.gesture = null;
+    if (this.busy()) return;
 
     if (e.pointerType === "pen") this.penDown = true;
     this.capture(e.pointerId);
@@ -267,63 +394,60 @@ export class CanvasEngine {
   };
 
   private startInput(e: PointerEvent, tool: Tool) {
-    const pt = this.toPage(e);
-    if (tool === "eraser") {
-      this.erasing = { pointerId: e.pointerId, last: null };
-      this.eraseAt(pt);
+    if (tool === "lasso") {
+      this.startLassoOrDrag(e);
       return;
     }
-    const stroke: Stroke = { id: newId(), points: [pt], color: this.opts.color, size: this.opts.size };
-    this.drawing = { pointerId: e.pointerId, pointerType: e.pointerType, stroke };
-    // タップした瞬間に点を表示
-    const ctx = this.liveCtx;
-    this.applyPageTransform(ctx);
-    applyStrokeStyle(ctx, stroke);
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, widthAt(stroke.size, pt.p) / 2, 0, Math.PI * 2);
-    ctx.fill();
+    if (this.selection) this.setSelection(null);
+    if (tool === "eraser") {
+      this.erasing = { pointerId: e.pointerId, last: null };
+      this.eraseAt(this.canvasPos(e));
+      return;
+    }
+    this.startStroke(e);
   }
 
   private onPointerMove = (e: PointerEvent) => {
-    if (this.drawing && e.pointerId === this.drawing.pointerId) {
-      this.extendStroke(e);
+    const id = e.pointerId;
+    if (this.drawing?.pointerId === id) return this.extendStroke(e);
+    if (this.erasing?.pointerId === id) {
+      for (const ce of coalesced(e)) this.eraseAt(this.canvasPos(ce));
       return;
     }
-    if (this.erasing && e.pointerId === this.erasing.pointerId) {
-      for (const ce of coalesced(e)) this.eraseAt(this.toPage(ce));
-      return;
-    }
-    if (e.pointerType === "touch" && this.touches.has(e.pointerId)) {
-      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (!this.panLast) return;
-      const c = this.touchCentroid();
-      this.offset.x -= c.x - this.panLast.x;
-      this.offset.y -= c.y - this.panLast.y;
-      this.panLast = c;
-      this.clampOffset();
-      this.requestRedraw();
+    if (this.lasso?.pointerId === id) return this.extendLasso(e);
+    if (this.selDrag?.pointerId === id) return this.updateSelectionDrag(e);
+    if (e.pointerType === "touch" && this.touches.has(id)) {
+      this.touches.set(id, this.screenPos(e));
+      this.updateGesture();
     }
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    const id = e.pointerId;
     if (e.pointerType === "pen") this.penDown = false;
 
-    if (this.drawing && e.pointerId === this.drawing.pointerId) {
-      this.commitDrawing();
-    } else if (this.erasing && e.pointerId === this.erasing.pointerId) {
-      this.finishErasing();
-    }
+    if (this.drawing?.pointerId === id) this.commitDrawing();
+    else if (this.erasing?.pointerId === id) this.finishErasing();
+    else if (this.lasso?.pointerId === id) this.finishLasso();
+    else if (this.selDrag?.pointerId === id) this.finishSelectionDrag();
 
-    if (this.touches.delete(e.pointerId)) {
-      this.panLast = this.touches.size > 0 && !this.drawing ? this.touchCentroid() : null;
+    if (this.touches.delete(id)) {
+      if (this.touches.size > 0 && !this.busy()) this.beginGesture();
+      else this.gesture = null;
     }
   };
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    this.offset.x += e.shiftKey ? e.deltaY : e.deltaX;
-    this.offset.y += e.shiftKey ? 0 : e.deltaY;
-    this.clampOffset();
+    if (e.ctrlKey || e.metaKey) {
+      // トラックパッドのピンチ、または Ctrl + ホイール
+      const p = this.screenPos(e);
+      this.zoomAt(this.view.s * Math.exp(-e.deltaY * 0.01), p.x, p.y);
+      return;
+    }
+    const s = this.view.s;
+    this.view.x += (e.shiftKey ? e.deltaY : e.deltaX) / s;
+    this.view.y += (e.shiftKey ? 0 : e.deltaY) / s;
     this.requestRedraw();
   };
 
@@ -335,103 +459,355 @@ export class CanvasEngine {
     }
   }
 
-  private touchCentroid() {
-    let x = 0;
-    let y = 0;
-    for (const t of this.touches.values()) {
-      x += t.x;
-      y += t.y;
+  /** 指で始めた描画・消しゴム・投げ縄を取り消す */
+  private cancelTouchInput() {
+    if (this.drawing?.pointerType === "touch") {
+      this.drawing = null;
+      this.requestLive();
     }
-    const n = Math.max(1, this.touches.size);
-    return { x: x / n, y: y / n };
+    if (this.erasing && this.touches.has(this.erasing.pointerId)) this.finishErasing();
+    if (this.lasso?.pointerType === "touch") {
+      this.lasso = null;
+      this.requestLive();
+    }
+    if (this.selDrag && this.touches.has(this.selDrag.pointerId)) {
+      if (this.selection) this.selection.m = this.selDrag.m0;
+      this.selDrag = null;
+      this.requestLive();
+    }
+  }
+
+  // ---------------------------------------------------------------- パン・ピンチズーム
+
+  private touchCenter() {
+    const pts = [...this.touches.values()];
+    const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+    const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+    const dist = pts.length >= 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+    return { cx, cy, dist };
+  }
+
+  /** 指の本数が変わるたびに基準を取り直す（ジャンプしないように） */
+  private beginGesture() {
+    if (this.touches.size === 0) {
+      this.gesture = null;
+      return;
+    }
+    const c = this.touchCenter();
+    this.gesture = { ...c, view: { ...this.view } };
+  }
+
+  private updateGesture() {
+    const g = this.gesture;
+    if (!g) return;
+    const c = this.touchCenter();
+    const s = g.dist > 0 && c.dist > 0 ? clamp((g.view.s * c.dist) / g.dist, MIN_SCALE, MAX_SCALE) : g.view.s;
+    // ジェスチャー開始時に指の中心にあった点が、今の指の中心に来るようにする
+    const ax = g.cx / g.view.s + g.view.x;
+    const ay = g.cy / g.view.s + g.view.y;
+    const prevS = this.view.s;
+    this.view = { x: ax - c.cx / s, y: ay - c.cy / s, s };
+    if (Math.round(prevS * 100) !== Math.round(s * 100)) this.opts.onZoomChange(s);
+    this.requestRedraw();
   }
 
   // ---------------------------------------------------------------- ペン
 
+  private startStroke(e: PointerEvent) {
+    const pos = this.canvasPos(e);
+    const isPen = e.pointerType === "pen";
+    const startPressure = isPen ? this.penPressure(e) : this.opts.penType === "pressure" ? 0.6 : 0.5;
+    const pt: Point = { ...pos, p: startPressure };
+    const stroke: Stroke = {
+      id: newId(),
+      points: [pt],
+      color: this.opts.color,
+      size: this.opts.size,
+      pen: this.opts.penType,
+    };
+    // 拡大中に書いた線も、画面上で同じ太さに見えるようにする
+    if (Math.abs(this.view.s - 1) > 0.01) stroke.w = 1 / this.view.s;
+    this.drawing = {
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      stroke,
+      streamline: STREAMLINE[this.opts.smoothing],
+      rawTip: pt,
+      predicted: [],
+      lastTime: e.timeStamp,
+      lastScreen: this.screenPos(e),
+      simulatedPressure: startPressure,
+    };
+    this.renderLive(); // タップした瞬間に点を表示
+  }
+
+  /** 1つの入力点の筆圧を決める（ペンは実際の筆圧、それ以外は筆圧ペンのときだけ速さから推定） */
+  private pressureFor(d: DrawingState, e: PointerEvent): number {
+    if (e.pointerType === "pen") return this.penPressure(e);
+    if (d.stroke.pen !== "pressure") return 0.5;
+    const sp = this.screenPos(e);
+    const dt = Math.max(1, e.timeStamp - d.lastTime);
+    const speed = Math.hypot(sp.x - d.lastScreen.x, sp.y - d.lastScreen.y) / dt;
+    d.lastScreen = sp;
+    const target = clamp(1 - speed / SPEED_FOR_THINNEST, 0.15, 1);
+    d.simulatedPressure += (target - d.simulatedPressure) * 0.25;
+    return d.simulatedPressure;
+  }
+
   private extendStroke(e: PointerEvent) {
     const d = this.drawing!;
     const pts = d.stroke.points;
-    const ctx = this.liveCtx;
-    this.applyPageTransform(ctx);
-    applyStrokeStyle(ctx, d.stroke);
+    const minDist = 0.6 / this.view.s;
     for (const ce of coalesced(e)) {
-      const pt = this.toPage(ce);
+      const pos = this.canvasPos(ce);
+      const p = this.pressureFor(d, ce);
+      d.lastTime = ce.timeStamp;
+      d.rawTip = { ...pos, p };
+      // 手ぶれ補正: 新しい点を直前の点に少し寄せる
       const last = pts[pts.length - 1];
-      const dx = pt.x - last.x;
-      const dy = pt.y - last.y;
-      if (dx * dx + dy * dy < 0.25) continue;
-      pts.push(pt);
-      // 1つ前の点を制御点とする区間はこれで確定するので描く
-      drawSegment(ctx, d.stroke, pts.length - 2, false);
+      const k = 1 - d.streamline;
+      const sm: Point = { x: last.x + (pos.x - last.x) * k, y: last.y + (pos.y - last.y) * k, p };
+      if (Math.hypot(sm.x - last.x, sm.y - last.y) < minDist) {
+        last.p = Math.max(last.p, p); // 止めて押し込んだときの筆圧は反映する
+        continue;
+      }
+      pts.push(sm);
     }
+    // ペン先の先読み（対応ブラウザのみ）で、描画の遅れを小さく見せる
+    const predicted = e.getPredictedEvents?.() ?? [];
+    d.predicted = predicted.slice(0, 2).map((pe) => ({ ...this.canvasPos(pe), p: d.rawTip.p }));
+    this.requestLive();
   }
 
   private commitDrawing() {
     const d = this.drawing!;
     this.drawing = null;
     const stroke = d.stroke;
+    // 補正で遅れていた分、最後はペンを離した位置まで線を届かせる
+    const last = stroke.points[stroke.points.length - 1];
+    if (Math.hypot(d.rawTip.x - last.x, d.rawTip.y - last.y) > 0.5 / this.view.s) stroke.points.push(d.rawTip);
+
     const ctx = this.baseCtx;
-    this.applyPageTransform(ctx);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-    ctx.clip();
+    this.applyViewTransform(ctx);
     drawStroke(ctx, stroke);
-    ctx.restore();
-    this.clearLive();
+    this.renderLive();
     this.lastCommittedId = stroke.id;
     this.opts.onStrokeEnd(stroke);
   }
 
-  private cancelDrawing() {
-    this.drawing = null;
-    this.clearLive();
-  }
-
   // ---------------------------------------------------------------- 消しゴム
 
-  private eraseAt(pt: Point) {
+  private eraseAt(pt: { x: number; y: number }) {
     const er = this.erasing!;
+    const radius = ERASER_RADIUS / this.view.s;
     // 速く動かしたときに取りこぼさないよう、前回位置から補間して判定する
     const from = er.last ?? pt;
     const dist = Math.hypot(pt.x - from.x, pt.y - from.y);
-    const steps = Math.max(1, Math.ceil(dist / (ERASER_RADIUS / 2)));
+    const steps = Math.max(1, Math.ceil(dist / (radius / 2)));
     let changed = false;
     for (let i = 1; i <= steps; i++) {
       const x = from.x + ((pt.x - from.x) * i) / steps;
       const y = from.y + ((pt.y - from.y) * i) / steps;
       for (const s of this.strokes) {
         if (this.hidden.has(s.id)) continue;
-        if (strokeHit(s, x, y, ERASER_RADIUS)) {
+        if (strokeHit(s, x, y, radius)) {
           this.hidden.add(s.id);
           changed = true;
         }
       }
     }
-    er.last = { x: pt.x, y: pt.y };
+    er.last = pt;
     if (changed) this.requestRedraw();
-    this.drawEraserCursor(pt);
-  }
-
-  private drawEraserCursor(pt: Point) {
-    this.clearLive();
-    const ctx = this.liveCtx;
-    this.applyPageTransform(ctx);
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, ERASER_RADIUS, 0, Math.PI * 2);
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = "rgba(60,60,60,0.6)";
-    ctx.stroke();
+    this.eraserCursor = pt;
+    this.requestLive();
   }
 
   private finishErasing() {
     this.erasing = null;
-    this.clearLive();
+    this.eraserCursor = null;
+    this.requestLive();
     if (this.hidden.size > 0) {
       // 1回のなぞりで消したストロークを1つの操作として確定（Undo の単位）
       this.opts.onErase([...this.hidden]);
     }
   }
+
+  // ---------------------------------------------------------------- 投げ縄選択
+
+  private startLassoOrDrag(e: PointerEvent) {
+    const pos = this.canvasPos(e);
+    if (this.selection) {
+      const hitR = HANDLE_HIT / this.view.s;
+      const hs = this.handles();
+      for (let i = 0; i < hs.length; i++) {
+        if (Math.hypot(pos.x - hs[i].x, pos.y - hs[i].y) <= hitR) {
+          const anchor = hs[(i + 2) % 4]; // 対角の角を基準に拡大縮小
+          this.selDrag = {
+            kind: "scale",
+            pointerId: e.pointerId,
+            anchor,
+            startDist: Math.max(1e-3, Math.hypot(pos.x - anchor.x, pos.y - anchor.y)),
+            m0: { ...this.selection.m },
+          };
+          return;
+        }
+      }
+      const r = this.selectionRect();
+      const pad = HANDLE_HIT / this.view.s / 2;
+      if (pos.x >= r.minX - pad && pos.x <= r.maxX + pad && pos.y >= r.minY - pad && pos.y <= r.maxY + pad) {
+        this.selDrag = { kind: "move", pointerId: e.pointerId, start: pos, m0: { ...this.selection.m } };
+        return;
+      }
+      this.setSelection(null);
+    }
+    this.lasso = { pointerId: e.pointerId, pointerType: e.pointerType, path: [pos] };
+  }
+
+  private extendLasso(e: PointerEvent) {
+    const path = this.lasso!.path;
+    for (const ce of coalesced(e)) {
+      const pos = this.canvasPos(ce);
+      const last = path[path.length - 1];
+      if (Math.hypot(pos.x - last.x, pos.y - last.y) * this.view.s >= 2) path.push(pos);
+    }
+    this.requestLive();
+  }
+
+  private finishLasso() {
+    const path = this.lasso!.path;
+    this.lasso = null;
+    if (path.length < 3) {
+      this.requestLive();
+      return;
+    }
+    const pb = polygonBounds(path);
+    // 点の半分以上が投げ縄の内側にあるストロークを選ぶ
+    const picked = this.strokes.filter((s) => {
+      const b = strokeBounds(s);
+      if (b.maxX < pb.minX || b.minX > pb.maxX || b.maxY < pb.minY || b.minY > pb.maxY) return false;
+      let inside = 0;
+      for (const p of s.points) if (pointInPolygon(p.x, p.y, path)) inside++;
+      return inside * 2 >= s.points.length;
+    });
+    this.setSelection(picked.length > 0 ? picked : null);
+  }
+
+  private updateSelectionDrag(e: PointerEvent) {
+    const sel = this.selection;
+    const g = this.selDrag!;
+    if (!sel) return;
+    const pos = this.canvasPos(e);
+    if (g.kind === "move") {
+      sel.m = { s: g.m0.s, tx: g.m0.tx + pos.x - g.start.x, ty: g.m0.ty + pos.y - g.start.y };
+    } else {
+      const dist = Math.hypot(pos.x - g.anchor.x, pos.y - g.anchor.y);
+      const k = clamp(dist / g.startDist, 0.05 / g.m0.s, 20 / g.m0.s);
+      sel.m = {
+        s: g.m0.s * k,
+        tx: g.anchor.x + (g.m0.tx - g.anchor.x) * k,
+        ty: g.anchor.y + (g.m0.ty - g.anchor.y) * k,
+      };
+    }
+    this.requestLive();
+  }
+
+  private finishSelectionDrag() {
+    const sel = this.selection;
+    this.selDrag = null;
+    if (!sel) return;
+    const { s, tx, ty } = sel.m;
+    if (s === 1 && Math.abs(tx) < 0.01 && Math.abs(ty) < 0.01) return;
+    const moved = sel.strokes.map((st) => transformStroke(st, sel.m));
+    sel.strokes = moved;
+    sel.bounds = unionBounds(moved);
+    sel.m = { ...IDENTITY };
+    this.requestLive();
+    this.opts.onTransform(moved);
+  }
+
+  private setSelection(strokes: Stroke[] | null) {
+    const prevCount = this.selection?.ids.size ?? 0;
+    this.selection =
+      strokes && strokes.length > 0
+        ? { ids: new Set(strokes.map((s) => s.id)), strokes, bounds: unionBounds(strokes), m: { ...IDENTITY } }
+        : null;
+    this.selDrag = null;
+    const count = this.selection?.ids.size ?? 0;
+    if (count !== prevCount) this.opts.onSelectionChange(count);
+    this.requestRedraw();
+  }
+
+  /** Undo などでストロークが入れ替わったときに、選択中のストロークを最新にそろえる */
+  private refreshSelection() {
+    const sel = this.selection!;
+    const current = this.strokes.filter((s) => sel.ids.has(s.id));
+    if (current.length === 0) {
+      this.setSelection(null);
+      return;
+    }
+    sel.strokes = current;
+    sel.ids = new Set(current.map((s) => s.id));
+    sel.bounds = unionBounds(current);
+    if (!this.selDrag) sel.m = { ...IDENTITY };
+  }
+
+  private selectionRect(): Bounds {
+    const { bounds: b, m } = this.selection!;
+    return { minX: b.minX * m.s + m.tx, minY: b.minY * m.s + m.ty, maxX: b.maxX * m.s + m.tx, maxY: b.maxY * m.s + m.ty };
+  }
+
+  /** 選択枠の四隅（左上・右上・右下・左下） */
+  private handles() {
+    const r = this.selectionRect();
+    const pad = 6 / this.view.s;
+    return [
+      { x: r.minX - pad, y: r.minY - pad },
+      { x: r.maxX + pad, y: r.minY - pad },
+      { x: r.maxX + pad, y: r.maxY + pad },
+      { x: r.minX - pad, y: r.maxY + pad },
+    ];
+  }
+}
+
+function transformStroke(st: Stroke, m: Affine): Stroke {
+  return {
+    ...st,
+    points: st.points.map((p) => ({ x: p.x * m.s + m.tx, y: p.y * m.s + m.ty, p: p.p })),
+    w: (st.w ?? 1) * m.s,
+  };
+}
+
+function unionBounds(strokes: Stroke[]): Bounds {
+  const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const s of strokes) {
+    const sb = strokeBounds(s);
+    b.minX = Math.min(b.minX, sb.minX);
+    b.minY = Math.min(b.minY, sb.minY);
+    b.maxX = Math.max(b.maxX, sb.maxX);
+    b.maxY = Math.max(b.maxY, sb.maxY);
+  }
+  return b;
+}
+
+function polygonBounds(path: { x: number; y: number }[]): Bounds {
+  const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const p of path) {
+    b.minX = Math.min(b.minX, p.x);
+    b.minY = Math.min(b.minY, p.y);
+    b.maxX = Math.max(b.maxX, p.x);
+    b.maxY = Math.max(b.maxY, p.y);
+  }
+  return b;
+}
+
+function pointInPolygon(x: number, y: number, poly: { x: number; y: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
 }
 
 function preventDefault(e: Event) {

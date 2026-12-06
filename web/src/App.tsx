@@ -7,15 +7,18 @@ import { copyText, downloadMarkdown, fileBaseName } from "./clipboard";
 import { ConvertFab } from "./components/ConvertFab";
 import { ConfirmDialog } from "./components/Dialog";
 import { PageListDialog } from "./components/PageListDialog";
+import { RefSidebar } from "./components/RefSidebar";
+import { RefViewer } from "./components/RefViewer";
 import { ResultPanel, type ConvertState } from "./components/ResultPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Snackbar } from "./components/Snackbar";
 import { Toolbar } from "./components/Toolbar";
 import { initPagesState, pagesReducer } from "./state/pages";
+import { useRefImages } from "./state/refImages";
 import { useSettings } from "./state/settings";
 import { DEFAULT_SYMBOL_RULES } from "./state/symbolRules";
 
-type Modal = "none" | "clear" | "pages" | "settings";
+type Modal = "none" | "clear" | "pages" | "settings" | "deleteRef";
 
 /** ページごとの変換状態（Phase 2 はメモリ上のみ。Phase 3 で IndexedDB に保存） */
 interface PageResult {
@@ -34,6 +37,9 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const refImages = useRefImages();
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const viewerImage = refImages.images.find((i) => i.id === viewerId) ?? null;
 
   const currentIndex = state.pages.findIndex((e) => e.page.id === state.currentId);
   const current = state.pages[currentIndex];
@@ -55,6 +61,13 @@ export default function App() {
 
   const onStrokeEnd = useCallback((stroke: Stroke) => dispatch({ type: "addStroke", stroke }), []);
   const onErase = useCallback((ids: string[]) => dispatch({ type: "erase", ids }), []);
+  const onTransform = useCallback((strokes: Stroke[]) => dispatch({ type: "replaceStrokes", strokes }), []);
+
+  const onAddRefFiles = async (files: File[]) => {
+    const { added, failed } = await refImages.addFiles(files);
+    if (failed > 0) setSnackbar(`${failed} 件の画像を追加できませんでした`);
+    else if (added > 0) setSnackbar(`${added} 件の画像を追加しました`);
+  };
   const hideSnackbar = useCallback(() => setSnackbar(null), []);
 
   const templateName = (id: string) => templates.find((t) => t.id === id)?.name ?? id;
@@ -126,6 +139,15 @@ export default function App() {
 
   return (
     <div className={`app ${showPanel ? "with-panel" : ""}`}>
+      <div className="main-row">
+      {settings.refSidebarOpen && (
+        <RefSidebar
+          images={refImages.images}
+          activeId={viewerId}
+          onAddFiles={(files) => void onAddRefFiles(files)}
+          onOpen={setViewerId}
+        />
+      )}
       <div className="workspace">
         <HandwritingCanvas
           key={state.currentId}
@@ -133,15 +155,21 @@ export default function App() {
           tool={settings.tool}
           color={settings.color}
           size={settings.size}
+          penType={settings.penType}
+          pressureCurve={settings.pressureCurve}
+          smoothing={settings.smoothing}
           fingerDraws={settings.fingerDraws}
           background={settings.background}
           onStrokeEnd={onStrokeEnd}
           onErase={onErase}
+          onTransform={onTransform}
         />
         <Toolbar
           tool={settings.tool}
           color={settings.color}
           size={settings.size}
+          penType={settings.penType}
+          refSidebarOpen={settings.refSidebarOpen}
           canUndo={current.undo.length > 0}
           canRedo={current.redo.length > 0}
           pageLabel={`${currentIndex + 1} / ${state.pages.length}`}
@@ -149,7 +177,10 @@ export default function App() {
           resultOpen={showPanel}
           onSelectPen={(color) => updateSettings({ tool: "pen", color })}
           onSelectSize={(size) => updateSettings({ tool: "pen", size })}
+          onSelectPenType={(penType) => updateSettings({ tool: "pen", penType })}
           onSelectEraser={() => updateSettings({ tool: "eraser" })}
+          onSelectLasso={() => updateSettings({ tool: "lasso" })}
+          onToggleRefSidebar={() => updateSettings({ refSidebarOpen: !settings.refSidebarOpen })}
           onUndo={() => dispatch({ type: "undo" })}
           onRedo={() => dispatch({ type: "redo" })}
           onClear={() => current.page.strokes.length > 0 && setModal("clear")}
@@ -165,7 +196,11 @@ export default function App() {
           onSelectTemplate={(templateId) => updateSettings({ templateId })}
           onConvert={onConvert}
         />
+        {viewerImage && (
+          <RefViewer key={viewerImage.id} image={viewerImage} onClose={() => setViewerId(null)} onDelete={() => setModal("deleteRef")} />
+        )}
         {snackbar && <Snackbar message={snackbar} onDone={hideSnackbar} />}
+      </div>
       </div>
 
       {showPanel && (
@@ -189,6 +224,20 @@ export default function App() {
           onConfirm={() => {
             dispatch({ type: "clear" });
             setModal("none");
+          }}
+          onCancel={() => setModal("none")}
+        />
+      )}
+      {modal === "deleteRef" && viewerImage && (
+        <ConfirmDialog
+          title="画像を削除しますか？"
+          message={`「${viewerImage.name}」を参考画像から削除します。この操作は元に戻せません。`}
+          confirmLabel="削除"
+          onConfirm={() => {
+            const id = viewerImage.id;
+            setModal("none");
+            setViewerId(null);
+            refImages.removeImage(id).catch(() => setSnackbar("削除できませんでした"));
           }}
           onCancel={() => setModal("none")}
         />

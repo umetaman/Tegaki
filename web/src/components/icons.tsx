@@ -54,3 +54,24 @@ export const SparkleIcon = () => (
 export const ArticleIcon = () => (
   <Icon><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></Icon>
 );
+export const BallpointIcon = () => (
+  <Icon><path d="M15.5 3.5a2.1 2.1 0 0 1 3 3L8 17l-4 1 1-4z" /><path d="M13.5 5.5l3 3" /></Icon>
+);
+export const BrushPenIcon = () => (
+  <Icon><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8 9.2 12z" /><path d="M9.2 12C6 12 5 14.5 5 16c0 1.8-1 3-3 3.5 2.5 1.3 6.5 1.3 8.5-.7 1.4-1.4 1.6-3.2 1.5-4z" /></Icon>
+);
+export const ImagesIcon = () => (
+  <Icon><rect x="3" y="5" width="14" height="14" rx="2" /><path d="M7 3h12a2 2 0 0 1 2 2v12" /><path d="m3 16 4-4 4 4 2-2 4 4" /><circle cx="12.5" cy="9.5" r="1.3" /></Icon>
+);
+export const AddPhotoIcon = () => (
+  <Icon><path d="M12 5v14M5 12h14" /></Icon>
+);
+export const DeleteIcon = () => (
+  <Icon><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6M14 11v6" /></Icon>
+);
+export const FitIcon = () => (
+  <Icon><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></Icon>
+);
+export const LassoIcon = () => (
+  <Icon><path d="M7 17.5C4.6 16.3 3 14.3 3 12c0-4.4 4-8 9-8s9 3.6 9 8-4 8-9 8c-1 0-2-.1-2.9-.4" strokeDasharray="3 2.5" /><circle cx="8" cy="19" r="2" /><path d="M8 21v2" /></Icon>
+);
