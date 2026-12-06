@@ -127,7 +127,21 @@ export class CanvasEngine {
   private pendingSelect: Set<string> | null = null;
   private fitted = false;
   private redrawRequested = false;
+  /** 次のフレームで、パン・拡大中の簡易表示ではなく必ず全部描き直す */
+  private fullRedrawRequested = false;
   private liveRequested = false;
+
+  /*
+   * パン・拡大中の簡易表示: 描き直しが重いページでは、ジェスチャー中は直前の描画結果を画像のまま
+   * 動かし・拡大縮小して表示し、指が止まってから全部描き直す（滑らかさを優先）。
+   */
+  private snapshot: HTMLCanvasElement | null = null;
+  private snapshotValid = false;
+  /** base に最後に全部描いたときの表示位置 */
+  private renderedView: View = { x: 0, y: 0, s: 1 };
+  /** 直前の全部描き直しが重かった（簡易表示を使う） */
+  private heavy = false;
+  private settleTimer = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -154,6 +168,7 @@ export class CanvasEngine {
   }
 
   destroy() {
+    window.clearTimeout(this.settleTimer);
     const live = this.live;
     live.removeEventListener("pointerdown", this.onPointerDown);
     live.removeEventListener("pointermove", this.onPointerMove);
@@ -194,7 +209,8 @@ export class CanvasEngine {
       return;
     }
     if (this.selection) this.refreshSelection();
-    if (!appendedOnlyMine) this.requestRedraw();
+    // 簡易表示中（全部描き直す前）は base が仮の絵なので、描き直す
+    if (!appendedOnlyMine || this.settleTimer) this.requestRedraw();
   }
 
   /** 選択中のストロークを削除する */
@@ -280,7 +296,7 @@ export class CanvasEngine {
     const prevS = this.view.s;
     this.view = { x: anchor.x - sx / s, y: anchor.y - sy / s, s };
     if (Math.round(prevS * 100) !== Math.round(s * 100)) this.opts.onZoomChange(s);
-    this.requestRedraw();
+    this.requestRedraw(true);
   }
 
   // ---------------------------------------------------------------- 表示
@@ -310,13 +326,58 @@ export class CanvasEngine {
     return { minX: x, minY: y, maxX: x + this.viewW / s, maxY: y + this.viewH / s };
   }
 
-  private requestRedraw() {
+  /** interactive: パン・拡大による描き直し（重いページでは簡易表示にする） */
+  private requestRedraw(interactive = false) {
+    if (!interactive) this.fullRedrawRequested = true;
     if (this.redrawRequested) return;
     this.redrawRequested = true;
     requestAnimationFrame(() => {
       this.redrawRequested = false;
-      this.redraw();
+      const full = this.fullRedrawRequested;
+      this.fullRedrawRequested = false;
+      if (!full && this.heavy) this.quickRedraw();
+      else this.redraw();
     });
+  }
+
+  /** 直前の描画結果を、今の表示位置に合わせて動かし・拡大縮小して描く。止まってから全部描き直す */
+  private quickRedraw() {
+    const ctx = this.baseCtx;
+    if (!this.snapshotValid) {
+      const snap = (this.snapshot ??= document.createElement("canvas"));
+      if (snap.width !== this.base.width || snap.height !== this.base.height) {
+        snap.width = this.base.width;
+        snap.height = this.base.height;
+      }
+      const sctx = snap.getContext("2d")!;
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.clearRect(0, 0, snap.width, snap.height);
+      sctx.drawImage(this.base, 0, 0);
+      this.snapshotValid = true;
+    }
+    // 画像の外側（パンで見えてきた所）は背景だけ先に描く
+    this.applyViewTransform(ctx);
+    this.drawBackdrop(ctx, this.visibleBounds());
+    const r = this.renderedView;
+    const { x, y, s } = this.view;
+    const k = s / r.s;
+    ctx.setTransform(k, 0, 0, k, (r.x - x) * this.dpr * s, (r.y - y) * this.dpr * s);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.snapshot!, 0, 0);
+    this.renderLive();
+    window.clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => this.redraw(), 160);
+  }
+
+  private drawBackdrop(ctx: CanvasRenderingContext2D, visible: Bounds) {
+    const u = this.opts.underlay;
+    if (u) {
+      ctx.fillStyle = "#e6e8ec";
+      ctx.fillRect(visible.minX, visible.minY, visible.maxX - visible.minX, visible.maxY - visible.minY);
+      ctx.drawImage(u.image, 0, 0, u.width, u.height);
+    } else {
+      drawBackground(ctx, this.opts.background, this.opts.gridSize, visible, this.view.s);
+    }
   }
 
   private requestLive() {
@@ -329,18 +390,15 @@ export class CanvasEngine {
   }
 
   private redraw() {
+    window.clearTimeout(this.settleTimer);
+    this.settleTimer = 0;
+    const t0 = performance.now();
     const ctx = this.baseCtx;
     this.applyViewTransform(ctx);
     const visible = this.visibleBounds();
-    const u = this.opts.underlay;
-    if (u) {
-      ctx.fillStyle = "#e6e8ec";
-      ctx.fillRect(visible.minX, visible.minY, visible.maxX - visible.minX, visible.maxY - visible.minY);
-      ctx.drawImage(u.image, 0, 0, u.width, u.height);
-    } else {
-      drawBackground(ctx, this.opts.background, this.opts.gridSize, visible, this.view.s);
-    }
+    this.drawBackdrop(ctx, visible);
     const selected = this.selection?.ids;
+    let points = 0;
     for (const s of this.strokes) {
       if (this.hidden.has(s.id) || selected?.has(s.id)) continue;
       const b = strokeBounds(s);
@@ -348,7 +406,12 @@ export class CanvasEngine {
         continue;
       }
       drawStroke(ctx, s);
+      points += s.points.length;
     }
+    this.renderedView = { ...this.view };
+    this.snapshotValid = false;
+    // 時間は GPU の処理を含まないことがあるので、描いた点の数でも判断する
+    this.heavy = performance.now() - t0 > 8 || points > 20000;
     // パン・拡大中も書きかけの線や選択は live 側で描き直す
     this.renderLive();
   }
@@ -528,7 +591,7 @@ export class CanvasEngine {
     const s = this.view.s;
     this.view.x += (e.shiftKey ? e.deltaY : e.deltaX) / s;
     this.view.y += (e.shiftKey ? 0 : e.deltaY) / s;
-    this.requestRedraw();
+    this.requestRedraw(true);
   };
 
   private capture(pointerId: number) {
@@ -588,7 +651,7 @@ export class CanvasEngine {
     const prevS = this.view.s;
     this.view = { x: ax - c.cx / s, y: ay - c.cy / s, s };
     if (Math.round(prevS * 100) !== Math.round(s * 100)) this.opts.onZoomChange(s);
-    this.requestRedraw();
+    this.requestRedraw(true);
   }
 
   // ---------------------------------------------------------------- ペン

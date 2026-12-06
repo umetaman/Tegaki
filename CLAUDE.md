@@ -47,11 +47,14 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
 
 - 手書きの中核は `web/src/canvas/engine.ts`（`CanvasEngine`）。React から切り離し、ネイティブ Pointer Events で処理する
   - 2層構成: `base`（背景 + 確定ストローク）と `live`（書いている途中のストローク）。描画中は live に差分だけ描く
+  - パン・拡大中（`requestRedraw(true)`）は、直前の全部描き直しが重かったら（8ms 超か 2 万点超）、base の画像を動かすだけの `quickRedraw` にして、止まって 160ms 後に全部描き直す
   - ペン/マウスは描画。指は既定でパン（1本指）、「指でも描く」オン時は2本指でパン。ペン接地中の指は無視
   - ペンのサイドボタン（`buttons & 32`）は消しゴム扱い
   - キャンバスは無制限。表示は `view {x, y, s}`（ワールド座標 → 画面: `(p - view) * s`）。ピンチ/Ctrl+ホイールで拡大縮小（0.2〜5）
   - 投げ縄（`tool: "lasso"`）: 点の半分以上が多角形内のストロークを選択。移動・拡大縮小は live 層にアフィン変換で描き、確定時に `onTransform` → reducer `replaceStrokes`（同じ id のまま置き換えるので Undo 可）
-- ストロークの描画は `web/src/canvas/render.ts`。Catmull-Rom で補間した点ごとの円と、隣接点を結ぶ台形を1つの Path2D にして塗る（Path2D はストロークごとにキャッシュ）
+- ストロークの描画は `web/src/canvas/render.ts`。Catmull-Rom で補間したサンプルを間引き（`simplify`）、中心線の両側の輪郭 + 両端の半円を1つの多角形にした Path2D で塗る（ストロークごとにキャッシュ）
+  - 輪郭が折り返す所（急な角・太さに比べてきつい曲がり）で多角形を分ける。どの多角形も同じ向きに回るので nonzero で抜けない
+  - 以前の「サンプルごとの円 + 台形」より、パス作成が約 7 倍、塗りが約 2.5〜6 倍速い
   - ペン種別（`ballpoint` / `pressure`）の太さ・入り抜きは `PEN_SPECS`（`types.ts`）。筆圧カーブと手ぶれ補正は設定から
   - `Stroke.w` は拡大中に書いた線の太さ倍率（`1 / s`）
   - 曲線は centripetal Catmull-Rom（点の間隔が不揃いでも角が出ない）。太さは前後のサンプルで平均して筆圧の揺れをならす
