@@ -103,9 +103,11 @@ export function SettingsDialog({ settings, onChange, onClose, onOpenAi, refImage
           />
         </label>
         <p className="setting-help">
-          オフ: 指は描かず、1本指でページを移動します（手のひらが触れても描かれません）。
+          オフ: 指では描きません（手のひらが触れても描かれません）。
           <br />
-          オン: 指でも描けます。ページの移動は2本指で行います。
+          オン: 指でも描けます。
+          <br />
+          どちらも、ページの移動と拡大縮小は2本指で行います。
         </p>
       </section>
       <section className="setting-row">

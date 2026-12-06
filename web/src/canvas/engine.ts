@@ -549,7 +549,7 @@ export class CanvasEngine {
       }
       // 2本目の指が来たら、指で始めた操作は取り消してパン・ズームに切り替える
       this.cancelTouchInput();
-      this.beginGesture();
+      this.beginGestureIfAllowed();
       return;
     }
 
@@ -654,7 +654,7 @@ export class CanvasEngine {
     else if (this.selDrag?.pointerId === id) this.finishSelectionDrag();
 
     if (this.touches.delete(id)) {
-      if (this.touches.size > 0 && !this.busy()) this.beginGesture();
+      if (!this.busy()) this.beginGestureIfAllowed();
       else this.gesture = null;
     }
   };
@@ -707,6 +707,15 @@ export class CanvasEngine {
     const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
     const dist = pts.length >= 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
     return { cx, cy, dist };
+  }
+
+  /**
+   * キャンバスの移動は2本指だけ（1本指では動かさない。手のひらや指が触れても画面がずれないように）。
+   * 見るだけのとき（参考画像）は1本指・ペン・マウスでも動かす。
+   */
+  private beginGestureIfAllowed() {
+    if (this.touches.size >= 2 || (this.opts.readOnly && this.touches.size === 1)) this.beginGesture();
+    else this.gesture = null;
   }
 
   /** 指の本数が変わるたびに基準を取り直す（ジャンプしないように） */
