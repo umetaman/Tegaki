@@ -51,6 +51,9 @@ npm workspaces 構成（`web/`, `server/`）。ルートで実行する。
 - ストロークの描画は `web/src/canvas/render.ts`。Catmull-Rom で補間した点ごとの円と、隣接点を結ぶ台形を1つの Path2D にして塗る（Path2D はストロークごとにキャッシュ）
   - ペン種別（`ballpoint` / `pressure`）の太さ・入り抜きは `PEN_SPECS`（`types.ts`）。筆圧カーブと手ぶれ補正は設定から
   - `Stroke.w` は拡大中に書いた線の太さ倍率（`1 / s`）
+  - 曲線は centripetal Catmull-Rom（点の間隔が不揃いでも角が出ない）。太さは前後のサンプルで平均して筆圧の揺れをならす
+  - 蛍光マーカー（`pen: "marker"`、色は `MarkerColor`）は `multiply` で塗る。書いている途中は live 層に `mix-blend-mode: multiply` を付ける
+- 参考画像への書き込みは `RefViewer` が `HandwritingCanvas` を `underlay`（下敷き画像）付きで再利用する。`readOnly` のときはペン・マウスでも移動だけ
 - 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki"、ストア `refImages`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
 - ページと Undo/Redo は `web/src/state/pages.ts` の reducer（メモリ上のみ。IndexedDB 保存は Phase 3）
 - 変換: `web/src/canvas/export.ts` で PNG 化 → `POST /api/convert` → `server/src/convert.ts` → `getProvider()`。変換結果も Phase 3 まではメモリ上のみ

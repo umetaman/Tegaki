@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getAll, put, remove, STORE_REF_IMAGES } from "../storage/db";
+import type { Stroke } from "../canvas/types";
+import { get, getAll, put, remove, STORE_REF_IMAGES } from "../storage/db";
 
 /** IndexedDB に保存する参考画像 */
 interface RefImageRecord {
@@ -10,6 +11,8 @@ interface RefImageRecord {
   height: number;
   image: Blob;
   thumb: Blob;
+  /** 画像への手書きの書き込み（画像の座標系） */
+  strokes?: Stroke[];
 }
 
 /** 画面で使う参考画像（サムネイルは object URL にしてある） */
@@ -21,6 +24,7 @@ export interface RefImage {
   height: number;
   image: Blob;
   thumbUrl: string;
+  strokes: Stroke[];
 }
 
 const fullUrls = new Map<string, string>();
@@ -107,6 +111,7 @@ function toView(r: RefImageRecord): RefImage {
     height: r.height,
     image: r.image,
     thumbUrl: URL.createObjectURL(r.thumb),
+    strokes: r.strokes ?? [],
   };
 }
 
@@ -167,5 +172,12 @@ export function useRefImages() {
     });
   }, []);
 
-  return { images, error, addFiles, removeImage };
+  /** 書き込みを保存する（画像とサムネイルはそのまま） */
+  const updateStrokes = useCallback(async (id: string, strokes: Stroke[]) => {
+    setImages((prev) => prev.map((i) => (i.id === id ? { ...i, strokes } : i)));
+    const rec = await get<RefImageRecord>(STORE_REF_IMAGES, id);
+    if (rec) await put(STORE_REF_IMAGES, { ...rec, strokes });
+  }, []);
+
+  return { images, error, addFiles, removeImage, updateStrokes };
 }

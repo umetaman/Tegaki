@@ -1,8 +1,9 @@
-import { COLOR_VALUES, type PenColor, type PenSize, type PenType, type Tool } from "../canvas/types";
+import { COLOR_VALUES, MARKER_VALUES, type MarkerColor, type PenColor, type PenSize, type PenType, type Tool } from "../canvas/types";
 import {
   ArticleIcon,
   BallpointIcon,
-  BrushPenIcon,
+  FountainPenIcon,
+  HighlighterIcon,
   EraserIcon,
   ImagesIcon,
   LassoIcon,
@@ -16,6 +17,7 @@ import {
 interface Props {
   tool: Tool;
   color: PenColor;
+  markerColor: MarkerColor;
   size: PenSize;
   penType: PenType;
   canUndo: boolean;
@@ -26,6 +28,7 @@ interface Props {
   refSidebarOpen: boolean;
   onSelectPenType: (pen: PenType) => void;
   onSelectPen: (color: PenColor) => void;
+  onSelectMarkerColor: (color: MarkerColor) => void;
   onSelectSize: (size: PenSize) => void;
   onSelectEraser: () => void;
   onSelectLasso: () => void;
@@ -44,9 +47,17 @@ const COLORS: { id: PenColor; label: string }[] = [
   { id: "blue", label: "青" },
 ];
 
+const MARKER_COLORS: { id: MarkerColor; label: string }[] = [
+  { id: "yellow", label: "黄" },
+  { id: "pink", label: "ピンク" },
+  { id: "green", label: "緑" },
+  { id: "sky", label: "水色" },
+];
+
 export function Toolbar(props: Props) {
   const { tool, color, size, penType } = props;
   const penActive = tool === "pen";
+  const markerActive = penActive && penType === "marker";
   return (
     <div className="toolbar" role="toolbar" aria-label="ツール">
       <div className="toolbar-group">
@@ -71,10 +82,18 @@ export function Toolbar(props: Props) {
         <button
           className={`tool-btn ${penActive && penType === "pressure" ? "active" : ""}`}
           onClick={() => props.onSelectPenType("pressure")}
-          aria-label="筆圧ペン"
+          aria-label="万年筆"
           aria-pressed={penActive && penType === "pressure"}
         >
-          <BrushPenIcon />
+          <FountainPenIcon />
+        </button>
+        <button
+          className={`tool-btn ${markerActive ? "active" : ""}`}
+          onClick={() => props.onSelectPenType("marker")}
+          aria-label="蛍光マーカー"
+          aria-pressed={markerActive}
+        >
+          <HighlighterIcon />
         </button>
         <button
           className={`tool-btn ${tool === "eraser" ? "active" : ""}`}
@@ -94,17 +113,30 @@ export function Toolbar(props: Props) {
         </button>
       </div>
       <div className="toolbar-group">
-        {COLORS.map((c) => (
-          <button
-            key={c.id}
-            className={`tool-btn color-btn ${color === c.id ? "active" : ""}`}
-            onClick={() => props.onSelectPen(c.id)}
-            aria-label={`色（${c.label}）`}
-            aria-pressed={color === c.id}
-          >
-            <span className="color-dot" style={{ background: COLOR_VALUES[c.id] }} />
-          </button>
-        ))}
+        {/* マーカーを選んでいるときはマーカーの色、それ以外はペンの色を出す */}
+        {markerActive
+          ? MARKER_COLORS.map((c) => (
+              <button
+                key={c.id}
+                className={`tool-btn color-btn ${props.markerColor === c.id ? "active" : ""}`}
+                onClick={() => props.onSelectMarkerColor(c.id)}
+                aria-label={`マーカーの色（${c.label}）`}
+                aria-pressed={props.markerColor === c.id}
+              >
+                <span className="color-dot" style={{ background: MARKER_VALUES[c.id] }} />
+              </button>
+            ))
+          : COLORS.map((c) => (
+              <button
+                key={c.id}
+                className={`tool-btn color-btn ${color === c.id ? "active" : ""}`}
+                onClick={() => props.onSelectPen(c.id)}
+                aria-label={`色（${c.label}）`}
+                aria-pressed={color === c.id}
+              >
+                <span className="color-dot" style={{ background: COLOR_VALUES[c.id] }} />
+              </button>
+            ))}
       </div>
       <div className="toolbar-group">
         <button

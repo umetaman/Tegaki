@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ApiError, convertImage, fetchTemplates, type TemplateInfo } from "./api";
 import { exportStrokesToPng } from "./canvas/export";
 import { HandwritingCanvas } from "./canvas/HandwritingCanvas";
-import type { Stroke } from "./canvas/types";
+import { GRID_SIZES, type Stroke } from "./canvas/types";
 import { copyText, downloadMarkdown, fileBaseName } from "./clipboard";
 import { ConvertFab } from "./components/ConvertFab";
 import { ConfirmDialog } from "./components/Dialog";
@@ -153,13 +153,14 @@ export default function App() {
           key={state.currentId}
           strokes={current.page.strokes}
           tool={settings.tool}
-          color={settings.color}
+          color={settings.penType === "marker" ? settings.markerColor : settings.color}
           size={settings.size}
           penType={settings.penType}
           pressureCurve={settings.pressureCurve}
           smoothing={settings.smoothing}
           fingerDraws={settings.fingerDraws}
           background={settings.background}
+          gridSize={GRID_SIZES[settings.gridSize]}
           onStrokeEnd={onStrokeEnd}
           onErase={onErase}
           onTransform={onTransform}
@@ -167,6 +168,7 @@ export default function App() {
         <Toolbar
           tool={settings.tool}
           color={settings.color}
+          markerColor={settings.markerColor}
           size={settings.size}
           penType={settings.penType}
           refSidebarOpen={settings.refSidebarOpen}
@@ -176,6 +178,7 @@ export default function App() {
           hasResult={result !== undefined}
           resultOpen={showPanel}
           onSelectPen={(color) => updateSettings({ tool: "pen", color })}
+          onSelectMarkerColor={(markerColor) => updateSettings({ tool: "pen", markerColor })}
           onSelectSize={(size) => updateSettings({ tool: "pen", size })}
           onSelectPenType={(penType) => updateSettings({ tool: "pen", penType })}
           onSelectEraser={() => updateSettings({ tool: "eraser" })}
@@ -197,7 +200,22 @@ export default function App() {
           onConvert={onConvert}
         />
         {viewerImage && (
-          <RefViewer key={viewerImage.id} image={viewerImage} onClose={() => setViewerId(null)} onDelete={() => setModal("deleteRef")} />
+          <RefViewer
+            key={viewerImage.id}
+            image={viewerImage}
+            pen={{
+              tool: settings.tool,
+              color: settings.penType === "marker" ? settings.markerColor : settings.color,
+              size: settings.size,
+              penType: settings.penType,
+              pressureCurve: settings.pressureCurve,
+              smoothing: settings.smoothing,
+              fingerDraws: settings.fingerDraws,
+            }}
+            onClose={() => setViewerId(null)}
+            onDelete={() => setModal("deleteRef")}
+            onStrokesChange={(strokes) => void refImages.updateStrokes(viewerImage.id, strokes)}
+          />
         )}
         {snackbar && <Snackbar message={snackbar} onDone={hideSnackbar} />}
       </div>

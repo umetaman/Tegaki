@@ -43,7 +43,7 @@ export function HandwritingCanvas({ strokes, ...options }: Props) {
     };
   }, []);
 
-  const { tool, color, size, penType, pressureCurve, smoothing, fingerDraws, background } = options;
+  const { tool, color, size, penType, pressureCurve, smoothing, fingerDraws, background, gridSize, underlay, readOnly } = options;
   useEffect(() => {
     engineRef.current?.setOptions({
       tool,
@@ -54,9 +54,12 @@ export function HandwritingCanvas({ strokes, ...options }: Props) {
       smoothing,
       fingerDraws,
       background,
+      gridSize,
+      underlay,
+      readOnly,
       ...callbacksRef.current,
     });
-  }, [tool, color, size, penType, pressureCurve, smoothing, fingerDraws, background]);
+  }, [tool, color, size, penType, pressureCurve, smoothing, fingerDraws, background, gridSize, underlay, readOnly]);
 
   useEffect(() => {
     engineRef.current?.setStrokes(strokes);
@@ -94,7 +97,7 @@ export function HandwritingCanvas({ strokes, ...options }: Props) {
       <button
         className="chip zoom-chip"
         onClick={() => engineRef.current?.resetZoom()}
-        aria-label={`表示倍率 ${Math.round(zoom * 100)}%（タップで 100% に戻す）`}
+        aria-label={`表示倍率 ${Math.round(zoom * 100)}%（タップで${options.underlay ? "全体表示" : " 100% "}に戻す）`}
       >
         {Math.round(zoom * 100)}%
       </button>

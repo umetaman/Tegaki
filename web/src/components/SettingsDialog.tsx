@@ -1,4 +1,4 @@
-import type { Background, PressureCurve, Smoothing } from "../canvas/types";
+import type { Background, GridSize, PressureCurve, Smoothing } from "../canvas/types";
 import type { Settings } from "../state/settings";
 import { Dialog } from "./Dialog";
 import { CheckIcon } from "./icons";
@@ -41,6 +41,13 @@ const BACKGROUNDS: Option<Background>[] = [
   { id: "dots", label: "ドット" },
 ];
 
+const GRID_OPTIONS: Option<GridSize>[] = [
+  { id: "xs", label: "細かい" },
+  { id: "s", label: "やや細かい" },
+  { id: "m", label: "標準" },
+  { id: "l", label: "粗い" },
+];
+
 const CURVES: Option<PressureCurve>[] = [
   { id: "soft", label: "やわらか" },
   { id: "normal", label: "標準" },
@@ -61,7 +68,7 @@ export function SettingsDialog({ settings, onChange, onClose }: Props) {
         <Segmented options={CURVES} value={settings.pressureCurve} onChange={(pressureCurve) => onChange({ pressureCurve })} />
         <p className="setting-help">
           やわらか: 軽い力でも太くなります。かため: しっかり押したときだけ太くなります。
-          筆圧ペンでよく効き、ボールペンではわずかに反映されます。
+          万年筆でよく効き、ボールペンではわずかに反映されます。
         </p>
       </section>
       <section className="setting-row">
@@ -89,6 +96,11 @@ export function SettingsDialog({ settings, onChange, onClose }: Props) {
       <section className="setting-row">
         <div className="setting-label">背景</div>
         <Segmented options={BACKGROUNDS} value={settings.background} onChange={(background) => onChange({ background })} />
+      </section>
+      <section className="setting-row">
+        <div className="setting-label">方眼・ドットの間隔</div>
+        <Segmented options={GRID_OPTIONS} value={settings.gridSize} onChange={(gridSize) => onChange({ gridSize })} />
+        {settings.background === "plain" && <p className="setting-help">背景を「方眼」か「ドット」にすると表示されます。</p>}
       </section>
     </Dialog>
   );

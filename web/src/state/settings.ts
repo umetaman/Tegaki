@@ -1,11 +1,13 @@
 import { useCallback, useState } from "react";
-import type { Background, PenColor, PenSize, PenType, PressureCurve, Smoothing, Tool } from "../canvas/types";
+import type { Background, GridSize, MarkerColor, PenColor, PenSize, PenType, PressureCurve, Smoothing, Tool } from "../canvas/types";
 
 export interface Settings {
   fingerDraws: boolean;
   background: Background;
+  gridSize: GridSize;
   tool: Tool;
   color: PenColor;
+  markerColor: MarkerColor;
   size: PenSize;
   penType: PenType;
   pressureCurve: PressureCurve;
@@ -19,8 +21,10 @@ const KEY = "tegaki.settings.v1";
 const DEFAULTS: Settings = {
   fingerDraws: false,
   background: "plain",
+  gridSize: "m",
   tool: "pen",
   color: "black",
+  markerColor: "yellow",
   size: "thin",
   penType: "pressure",
   pressureCurve: "normal",

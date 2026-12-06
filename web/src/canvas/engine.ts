@@ -1,6 +1,7 @@
 import { strokeHit } from "./hitTest";
-import { drawBackground, drawLiveStroke, drawStroke, strokeBounds, type Bounds } from "./render";
+import { drawBackground, drawLiveStroke, drawStroke, isMarker, strokeBounds, type Bounds } from "./render";
 import {
+  type MarkerColor,
   PRESSURE_GAMMA,
   STREAMLINE,
   type Background,
@@ -16,7 +17,7 @@ import {
 
 export interface EngineOptions {
   tool: Tool;
-  color: PenColor;
+  color: PenColor | MarkerColor;
   size: PenSize;
   penType: PenType;
   pressureCurve: PressureCurve;
@@ -24,6 +25,12 @@ export interface EngineOptions {
   /** true なら指でも描く（このとき移動・拡大は2本指） */
   fingerDraws: boolean;
   background: Background;
+  /** 方眼・ドットの間隔（px） */
+  gridSize: number;
+  /** 下敷きにする画像（参考画像への書き込み用）。座標 (0,0)〜(width,height) に描く */
+  underlay?: { image: CanvasImageSource; width: number; height: number } | null;
+  /** true なら書かない（ペン・マウスでも移動だけ） */
+  readOnly?: boolean;
   onStrokeEnd: (stroke: Stroke) => void;
   onErase: (strokeIds: string[]) => void;
   /** 投げ縄で移動・拡大縮小したストローク（id は元と同じ） */
@@ -117,6 +124,7 @@ export class CanvasEngine {
   private touches = new Map<number, { x: number; y: number }>();
   private gesture: { cx: number; cy: number; dist: number; view: View } | null = null;
   private penDown = false;
+  private fitted = false;
   private redrawRequested = false;
   private liveRequested = false;
 
@@ -158,11 +166,13 @@ export class CanvasEngine {
   }
 
   setOptions(opts: EngineOptions) {
-    const bgChanged = opts.background !== this.opts.background;
-    const toolChanged = opts.tool !== this.opts.tool;
+    const bgChanged = opts.background !== this.opts.background || opts.gridSize !== this.opts.gridSize;
+    const toolChanged = opts.tool !== this.opts.tool || opts.readOnly !== this.opts.readOnly;
+    const underlayChanged = opts.underlay !== this.opts.underlay;
     this.opts = opts;
     if (toolChanged && this.selection) this.clearSelection();
-    if (bgChanged) this.requestRedraw();
+    if (underlayChanged) this.fit();
+    else if (bgChanged) this.requestRedraw();
   }
 
   setStrokes(strokes: Stroke[]) {
@@ -194,7 +204,33 @@ export class CanvasEngine {
 
   /** 表示倍率を 100% に戻す（画面中央を基準に） */
   resetZoom() {
-    this.zoomAt(1, this.viewW / 2, this.viewH / 2);
+    if (this.opts.underlay) this.fit();
+    else this.zoomAt(1, this.viewW / 2, this.viewH / 2);
+  }
+
+  /** 下敷き画像の全体が収まるように表示する（下敷きがなければ何もしない） */
+  fit() {
+    const u = this.opts.underlay;
+    if (!u || this.viewW === 0 || this.viewH === 0) {
+      this.requestRedraw();
+      return;
+    }
+    const s = this.fitScale();
+    this.view = { x: u.width / 2 - this.viewW / 2 / s, y: u.height / 2 - this.viewH / 2 / s, s };
+    this.fitted = true;
+    this.opts.onZoomChange(s);
+    this.requestRedraw();
+  }
+
+  private fitScale() {
+    const u = this.opts.underlay;
+    if (!u) return 1;
+    return Math.min(MAX_SCALE, Math.min(this.viewW / u.width, this.viewH / u.height) * 0.96);
+  }
+
+  /** 最小倍率（大きな下敷き画像は全体表示よりさらに縮小できるようにする） */
+  private minScale() {
+    return this.opts.underlay ? Math.min(MIN_SCALE, this.fitScale() * 0.5) : MIN_SCALE;
   }
 
   // ---------------------------------------------------------------- 座標
@@ -214,7 +250,7 @@ export class CanvasEngine {
   }
 
   private zoomAt(scale: number, sx: number, sy: number) {
-    const s = clamp(scale, MIN_SCALE, MAX_SCALE);
+    const s = clamp(scale, this.minScale(), MAX_SCALE);
     const anchor = this.toCanvas(sx, sy);
     const prevS = this.view.s;
     this.view = { x: anchor.x - sx / s, y: anchor.y - sy / s, s };
@@ -235,6 +271,7 @@ export class CanvasEngine {
       c.style.width = `${rect.width}px`;
       c.style.height = `${rect.height}px`;
     }
+    if (this.opts.underlay && !this.fitted) this.fit();
     this.redraw();
   }
 
@@ -270,7 +307,14 @@ export class CanvasEngine {
     const ctx = this.baseCtx;
     this.applyViewTransform(ctx);
     const visible = this.visibleBounds();
-    drawBackground(ctx, this.opts.background, visible, this.view.s);
+    const u = this.opts.underlay;
+    if (u) {
+      ctx.fillStyle = "#e6e8ec";
+      ctx.fillRect(visible.minX, visible.minY, visible.maxX - visible.minX, visible.maxY - visible.minY);
+      ctx.drawImage(u.image, 0, 0, u.width, u.height);
+    } else {
+      drawBackground(ctx, this.opts.background, this.opts.gridSize, visible, this.view.s);
+    }
     const selected = this.selection?.ids;
     for (const s of this.strokes) {
       if (this.hidden.has(s.id) || selected?.has(s.id)) continue;
@@ -295,6 +339,10 @@ export class CanvasEngine {
     const ctx = this.liveCtx;
     this.applyViewTransform(ctx);
     const px = 1 / this.view.s; // 画面上の 1px
+    // live 層は透明なので、マーカーを乗算で見せるには層ごと乗算で重ねる（そのときだけ）
+    const multiply = (this.drawing && isMarker(this.drawing.stroke)) || this.selection?.strokes.some(isMarker);
+    const blend = multiply ? "multiply" : "";
+    if (this.live.style.mixBlendMode !== blend) this.live.style.mixBlendMode = blend;
 
     if (this.selection) this.renderSelection(ctx, px);
 
@@ -369,7 +417,7 @@ export class CanvasEngine {
       if (this.penDown) return; // ペンで書いている間の手のひらは無視
       this.touches.set(e.pointerId, this.screenPos(e));
       this.capture(e.pointerId);
-      if (this.opts.fingerDraws && this.touches.size === 1 && !this.busy()) {
+      if (this.opts.fingerDraws && !this.opts.readOnly && this.touches.size === 1 && !this.busy()) {
         this.startInput(e, this.opts.tool);
         return;
       }
@@ -386,6 +434,13 @@ export class CanvasEngine {
     this.gesture = null;
     if (this.busy()) return;
 
+    if (this.opts.readOnly) {
+      // 見るだけのときは、ペン・マウスのドラッグで移動する
+      this.touches.set(e.pointerId, this.screenPos(e));
+      this.capture(e.pointerId);
+      this.beginGesture();
+      return;
+    }
     if (e.pointerType === "pen") this.penDown = true;
     this.capture(e.pointerId);
     // ペンのサイドボタン／消しゴム端（buttons & 32）は消しゴムとして扱う
@@ -416,7 +471,7 @@ export class CanvasEngine {
     }
     if (this.lasso?.pointerId === id) return this.extendLasso(e);
     if (this.selDrag?.pointerId === id) return this.updateSelectionDrag(e);
-    if (e.pointerType === "touch" && this.touches.has(id)) {
+    if (this.touches.has(id)) {
       this.touches.set(id, this.screenPos(e));
       this.updateGesture();
     }
@@ -426,7 +481,7 @@ export class CanvasEngine {
     const id = e.pointerId;
     if (e.pointerType === "pen") this.penDown = false;
 
-    if (this.drawing?.pointerId === id) this.commitDrawing();
+    if (this.drawing?.pointerId === id) this.commitDrawing(e);
     else if (this.erasing?.pointerId === id) this.finishErasing();
     else if (this.lasso?.pointerId === id) this.finishLasso();
     else if (this.selDrag?.pointerId === id) this.finishSelectionDrag();
@@ -501,7 +556,7 @@ export class CanvasEngine {
     const g = this.gesture;
     if (!g) return;
     const c = this.touchCenter();
-    const s = g.dist > 0 && c.dist > 0 ? clamp((g.view.s * c.dist) / g.dist, MIN_SCALE, MAX_SCALE) : g.view.s;
+    const s = g.dist > 0 && c.dist > 0 ? clamp((g.view.s * c.dist) / g.dist, this.minScale(), MAX_SCALE) : g.view.s;
     // ジェスチャー開始時に指の中心にあった点が、今の指の中心に来るようにする
     const ax = g.cx / g.view.s + g.view.x;
     const ay = g.cy / g.view.s + g.view.y;
@@ -543,7 +598,11 @@ export class CanvasEngine {
 
   /** 1つの入力点の筆圧を決める（ペンは実際の筆圧、それ以外は筆圧ペンのときだけ速さから推定） */
   private pressureFor(d: DrawingState, e: PointerEvent): number {
-    if (e.pointerType === "pen") return this.penPressure(e);
+    if (e.pointerType === "pen") {
+      // ペンの筆圧は細かく揺れるので軽くならす（太さのでこぼこを防ぐ）
+      d.simulatedPressure += (this.penPressure(e) - d.simulatedPressure) * 0.45;
+      return d.simulatedPressure;
+    }
     if (d.stroke.pen !== "pressure") return 0.5;
     const sp = this.screenPos(e);
     const dt = Math.max(1, e.timeStamp - d.lastTime);
@@ -579,10 +638,29 @@ export class CanvasEngine {
     this.requestLive();
   }
 
-  private commitDrawing() {
+  private commitDrawing(up?: PointerEvent) {
     const d = this.drawing!;
     this.drawing = null;
     const stroke = d.stroke;
+    // ペンを離したイベントの位置まで線を届かせる（離す瞬間の筆圧は 0 なので筆圧は直前の値を使う）
+    if (up && up.type === "pointerup") {
+      for (const ce of coalesced(up)) d.rawTip = { ...this.canvasPos(ce), p: d.rawTip.p };
+    }
+    // Apple Pencil は離す直前に筆圧が急に抜けるため、末尾が細く消えて「伸びきらない」ように見える。
+    // 末尾の数 px だけ、直前の筆圧の 8 割より細くならないようにする
+    const pts = stroke.points;
+    if (d.pointerType === "pen" && pts.length > 2) {
+      let peak = 0;
+      for (let i = Math.max(0, pts.length - 40); i < pts.length; i++) peak = Math.max(peak, pts[i].p);
+      const floor = peak * 0.8;
+      const tail = 10 / this.view.s;
+      let len = 0;
+      for (let i = pts.length - 1; i > 0 && len < tail; i--) {
+        if (pts[i].p < floor) pts[i].p = floor;
+        len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      }
+      if (d.rawTip.p < floor) d.rawTip = { ...d.rawTip, p: floor };
+    }
     // 補正で遅れていた分、最後はペンを離した位置まで線を届かせる
     const last = stroke.points[stroke.points.length - 1];
     if (Math.hypot(d.rawTip.x - last.x, d.rawTip.y - last.y) > 0.5 / this.view.s) stroke.points.push(d.rawTip);

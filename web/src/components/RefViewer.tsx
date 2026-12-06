@@ -1,11 +1,22 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { HandwritingCanvas } from "../canvas/HandwritingCanvas";
+import type { EngineOptions } from "../canvas/engine";
+import type { Stroke } from "../canvas/types";
 import { fullImageUrl, type RefImage } from "../state/refImages";
-import { CloseIcon, DeleteIcon, FitIcon } from "./icons";
+import { CloseIcon, DeleteIcon, EditIcon, RedoIcon, UndoIcon } from "./icons";
+
+/** 書き込みに使うペンの設定（メインのツールバーで選んだものをそのまま使う） */
+export type PenOptions = Pick<
+  EngineOptions,
+  "tool" | "color" | "size" | "penType" | "pressureCurve" | "smoothing" | "fingerDraws"
+>;
 
 interface Props {
   image: RefImage;
+  pen: PenOptions;
   onClose: () => void;
   onDelete: () => void;
+  onStrokesChange: (strokes: Stroke[]) => void;
 }
 
 interface Rect {
@@ -15,30 +26,77 @@ interface Rect {
   h: number;
 }
 
+interface History {
+  strokes: Stroke[];
+  past: Stroke[][];
+  future: Stroke[][];
+}
+
+type Underlay = NonNullable<EngineOptions["underlay"]>;
+
 const HEADER_H = 52;
-const MIN_W = 200;
-const MIN_H = 160;
+const MIN_W = 240;
+const MIN_H = 180;
+const MAX_HISTORY = 100;
 
 /**
  * 参考画像のポップアップ。キャンバスを隠しきらないよう、動かせる小窓として表示する
  * （開いたまま手書きを続けられる）。
  * - ヘッダーをドラッグで移動、右下の角で大きさを変更
- * - 画像はピンチ／ホイールで拡大、ドラッグで移動、ダブルタップで全体表示に戻す
+ * - 画像はピンチ／ホイールで拡大、ドラッグで移動、倍率表示のタップで全体表示に戻す
+ * - 「書き込み」をオンにすると、メインと同じペンで画像に手書きできる（画像と一緒に端末に保存）
  */
-export function RefViewer({ image, onClose, onDelete }: Props) {
+export function RefViewer({ image, pen, onClose, onDelete, onStrokesChange }: Props) {
   const [rect, setRect] = useState<Rect>(() => initialRect(image));
-  const [zoom, setZoom] = useState({ s: 1, x: 0, y: 0 });
+  const [annotating, setAnnotating] = useState(false);
+  const [underlay, setUnderlay] = useState<Underlay | null>(null);
+  const [hist, setHist] = useState<History>(() => ({ strokes: image.strokes, past: [], future: [] }));
   const gesture = useRef<{
     kind: "move" | "resize";
     startX: number;
     startY: number;
     rect: Rect;
   } | null>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ dist: number; cx: number; cy: number; zoom: typeof zoom } | null>(null);
-  const lastTap = useRef(0);
 
   const url = fullImageUrl(image);
+
+  useEffect(() => {
+    let cancelled = false;
+    const img = new Image();
+    img.src = url;
+    img
+      .decode()
+      .then(() => {
+        if (!cancelled) setUnderlay({ image: img, width: image.width, height: image.height });
+      })
+      .catch(() => {
+        // 読み込めない画像は空のまま表示する
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url, image.width, image.height]);
+
+  // 書き込みが変わったら保存する（開いた直後の初期値では保存しない）
+  const savedStrokes = useRef(image.strokes);
+  useEffect(() => {
+    if (hist.strokes === savedStrokes.current) return;
+    savedStrokes.current = hist.strokes;
+    onStrokesChange(hist.strokes);
+  }, [hist.strokes, onStrokesChange]);
+
+  const commit = (next: (strokes: Stroke[]) => Stroke[]) =>
+    setHist((h) => ({ strokes: next(h.strokes), past: [...h.past, h.strokes].slice(-MAX_HISTORY), future: [] }));
+  const undo = () =>
+    setHist((h) =>
+      h.past.length === 0
+        ? h
+        : { strokes: h.past[h.past.length - 1], past: h.past.slice(0, -1), future: [h.strokes, ...h.future] },
+    );
+  const redo = () =>
+    setHist((h) =>
+      h.future.length === 0 ? h : { strokes: h.future[0], past: [...h.past, h.strokes], future: h.future.slice(1) },
+    );
 
   // ---- 窓の移動・大きさ変更
   const beginWindowGesture = (kind: "move" | "resize", e: ReactPointerEvent) => {
@@ -70,50 +128,9 @@ export function RefViewer({ image, onClose, onDelete }: Props) {
     gesture.current = null;
   };
 
-  // ---- 画像の拡大・移動
-  const onImgDown = (e: ReactPointerEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    safeCapture(e);
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 1) {
-      const now = performance.now();
-      if (now - lastTap.current < 300) setZoom({ s: 1, x: 0, y: 0 });
-      lastTap.current = now;
-    }
-    pinch.current = pinchState(pointers.current, zoom);
-  };
-  const onImgMove = (e: ReactPointerEvent) => {
-    if (!pointers.current.has(e.pointerId)) return;
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const start = pinch.current;
-    const now = pinchState(pointers.current, zoom);
-    if (!start || !now) return;
-    const s = clamp((start.zoom.s * now.dist) / start.dist, 1, 8);
-    const ratio = s / start.zoom.s;
-    setZoom({
-      s,
-      x: now.cx - (start.cx - start.zoom.x) * ratio,
-      y: now.cy - (start.cy - start.zoom.y) * ratio,
-    });
-  };
-  const onImgUp = (e: ReactPointerEvent) => {
-    pointers.current.delete(e.pointerId);
-    pinch.current = pinchState(pointers.current, zoom);
-    if (zoom.s <= 1.01) setZoom({ s: 1, x: 0, y: 0 });
-  };
-  const onWheel = (e: React.WheelEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const cx = e.clientX - r.left;
-    const cy = e.clientY - r.top;
-    const s = clamp(zoom.s * Math.exp(-e.deltaY * 0.0015), 1, 8);
-    const ratio = s / zoom.s;
-    setZoom(s <= 1.01 ? { s: 1, x: 0, y: 0 } : { s, x: cx - (cx - zoom.x) * ratio, y: cy - (cy - zoom.y) * ratio });
-  };
-
   return (
     <div
-      className="ref-viewer"
+      className={`ref-viewer ${annotating ? "annotating" : ""}`}
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
       role="dialog"
       aria-label={image.name}
@@ -123,32 +140,52 @@ export function RefViewer({ image, onClose, onDelete }: Props) {
     >
       <header className="ref-viewer-header" onPointerDown={(e) => beginWindowGesture("move", e)}>
         <span className="title-small ref-viewer-title">{image.name}</span>
-        <button className="icon-btn" onClick={() => setZoom({ s: 1, x: 0, y: 0 })} aria-label="全体を表示" disabled={zoom.s === 1}>
-          <FitIcon />
+        <button
+          className={`icon-btn ${annotating ? "active" : ""}`}
+          onClick={() => setAnnotating((v) => !v)}
+          aria-label="書き込み"
+          aria-pressed={annotating}
+          title={annotating ? "書き込みを終える" : "画像に書き込む"}
+        >
+          <EditIcon />
         </button>
-        <button className="icon-btn" onClick={onDelete} aria-label="この画像を削除">
-          <DeleteIcon />
-        </button>
+        {annotating && (
+          <>
+            <button className="icon-btn" onClick={undo} disabled={hist.past.length === 0} aria-label="書き込みを元に戻す">
+              <UndoIcon />
+            </button>
+            <button className="icon-btn" onClick={redo} disabled={hist.future.length === 0} aria-label="書き込みをやり直す">
+              <RedoIcon />
+            </button>
+          </>
+        )}
+        {!annotating && (
+          <button className="icon-btn" onClick={onDelete} aria-label="この画像を削除">
+            <DeleteIcon />
+          </button>
+        )}
         <button className="icon-btn" onClick={onClose} aria-label="閉じる">
           <CloseIcon />
         </button>
       </header>
-      <div
-        className="ref-viewer-body"
-        onPointerDown={onImgDown}
-        onPointerMove={onImgMove}
-        onPointerUp={onImgUp}
-        onPointerCancel={onImgUp}
-        onWheel={onWheel}
-      >
-        {(
-          <img
-            src={url}
-            alt={image.name}
-            draggable={false}
-            style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` }}
-          />
-        )}
+      <div className="ref-viewer-body">
+        <HandwritingCanvas
+          strokes={hist.strokes}
+          {...pen}
+          background="plain"
+          gridSize={40}
+          underlay={underlay}
+          readOnly={!annotating}
+          onStrokeEnd={(s) => commit((prev) => [...prev, s])}
+          onErase={(ids) => {
+            const set = new Set(ids);
+            commit((prev) => prev.filter((s) => !set.has(s.id)));
+          }}
+          onTransform={(changed) => {
+            const map = new Map(changed.map((s) => [s.id, s]));
+            commit((prev) => prev.map((s) => map.get(s.id) ?? s));
+          }}
+        />
       </div>
       <div className="ref-viewer-resize" onPointerDown={(e) => beginWindowGesture("resize", e)} aria-hidden="true" />
     </div>
@@ -163,18 +200,8 @@ function safeCapture(e: ReactPointerEvent) {
   }
 }
 
-function pinchState(map: Map<number, { x: number; y: number }>, zoom: { s: number; x: number; y: number }) {
-  const pts = [...map.values()];
-  if (pts.length === 0) return null;
-  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
-  const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-  const dist = pts.length >= 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 1;
-  // 1本指のときは dist を固定にして、移動だけになるようにする
-  return { dist: Math.max(1, dist), cx, cy, zoom };
-}
-
 function initialRect(image: RefImage): Rect {
-  const w = 380;
+  const w = 420;
   const imgH = (w * image.height) / image.width;
   const h = clamp(imgH + HEADER_H, MIN_H, Math.max(MIN_H, window.innerHeight * 0.6));
   return { x: 16, y: 92, w, h };

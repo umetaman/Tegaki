@@ -1,4 +1,4 @@
-import { COLOR_VALUES, PEN_SPECS, type Background, type Point, type Stroke } from "./types";
+import { COLOR_VALUES, MARKER_VALUES, PEN_SPECS, type MarkerColor, type PenColor, type Background, type Point, type Stroke } from "./types";
 
 /** 筆圧 p のときの半径 */
 export function radiusAt(stroke: Stroke, p: number): number {
@@ -18,10 +18,13 @@ interface Sample {
   r: number;
 }
 
-const SAMPLE_STEP = 1.6;
+const SAMPLE_STEP = 0.9;
+/** 太さの揺れをならす範囲（サンプル数、片側） */
+const RADIUS_SMOOTH = 4;
 
 /**
- * 点列を Catmull-Rom 曲線で補間して細かくサンプリングし、各サンプルの半径を求める。
+ * 点列を centripetal Catmull-Rom 曲線で補間して細かくサンプリングし、各サンプルの半径を求める。
+ * centripetal にすると、点の間隔がばらばらでも角（カスプ）や行き過ぎが出ない。
  * complete=false（書いている途中）のときは書き終わりの細りを付けない。
  */
 function sampleStroke(stroke: Stroke, points: Point[], complete: boolean): Sample[] {
@@ -29,43 +32,65 @@ function sampleStroke(stroke: Stroke, points: Point[], complete: boolean): Sampl
   const n = points.length;
   const out: { x: number; y: number; p: number; d: number }[] = [];
   let dist = 0;
+  const push = (x: number, y: number, p: number) => {
+    const prev = out[out.length - 1];
+    if (prev) dist += Math.hypot(x - prev.x, y - prev.y);
+    out.push({ x, y, p, d: dist });
+  };
   for (let i = 0; i < n - 1; i++) {
-    const p0 = points[Math.max(0, i - 1)];
     const p1 = points[i];
     const p2 = points[i + 1];
-    const p3 = points[Math.min(n - 1, i + 2)];
+    // 端は延長した仮の点で補う（同じ点を重ねると centripetal の計算が破綻するため）
+    const p0 = i > 0 ? points[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+    const p3 = i + 2 < n ? points[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
     const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const d01 = Math.max(1e-4, Math.sqrt(Math.hypot(p1.x - p0.x, p1.y - p0.y)));
+    const d12 = Math.max(1e-4, Math.sqrt(segLen));
+    const d23 = Math.max(1e-4, Math.sqrt(Math.hypot(p3.x - p2.x, p3.y - p2.y)));
+    // Hermite 形式の接線（Barry–Goldman を整理したもの）
+    const m1x = d12 * ((p1.x - p0.x) / d01 - (p2.x - p0.x) / (d01 + d12) + (p2.x - p1.x) / d12);
+    const m1y = d12 * ((p1.y - p0.y) / d01 - (p2.y - p0.y) / (d01 + d12) + (p2.y - p1.y) / d12);
+    const m2x = d12 * ((p2.x - p1.x) / d12 - (p3.x - p1.x) / (d12 + d23) + (p3.x - p2.x) / d23);
+    const m2y = d12 * ((p2.y - p1.y) / d12 - (p3.y - p1.y) / (d12 + d23) + (p3.y - p2.y) / d23);
     const steps = Math.max(1, Math.ceil(segLen / SAMPLE_STEP));
     for (let s = 0; s < steps; s++) {
       const t = s / steps;
       const t2 = t * t;
       const t3 = t2 * t;
-      const x = 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
-      const y = 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
-      const prev = out[out.length - 1];
-      if (prev) dist += Math.hypot(x - prev.x, y - prev.y);
-      out.push({ x, y, p: p1.p + (p2.p - p1.p) * t, d: dist });
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      push(
+        h00 * p1.x + h10 * m1x + h01 * p2.x + h11 * m2x,
+        h00 * p1.y + h10 * m1y + h01 * p2.y + h11 * m2y,
+        p1.p + (p2.p - p1.p) * t,
+      );
     }
   }
   const last = points[n - 1];
-  const prev = out[out.length - 1];
-  if (prev) dist += Math.hypot(last.x - prev.x, last.y - prev.y);
-  out.push({ x: last.x, y: last.y, p: last.p, d: dist });
+  push(last.x, last.y, last.p);
 
+  // 筆圧の細かな揺れで輪郭がでこぼこしないよう、前後のサンプルで平均する
+  const m = out.length;
+  const pre = new Float64Array(m + 1);
+  for (let i = 0; i < m; i++) pre[i + 1] = pre[i] + out[i].p;
   const total = dist;
-  return out.map((s) => {
-    let r = radiusAt(stroke, s.p);
-    if (spec.taperStart > 0) r *= taper(s.d / spec.taperStart);
-    if (complete && spec.taperEnd > 0) r *= taper((total - s.d) / spec.taperEnd);
+  return out.map((s, i) => {
+    const a = Math.max(0, i - RADIUS_SMOOTH);
+    const b = Math.min(m, i + RADIUS_SMOOTH + 1);
+    let r = radiusAt(stroke, (pre[b] - pre[a]) / (b - a));
+    if (spec.taperStart > 0) r *= taper(s.d / spec.taperStart, spec.taperMin);
+    if (complete && spec.taperEnd > 0) r *= taper((total - s.d) / spec.taperEnd, spec.taperMin);
     return { x: s.x, y: s.y, r: Math.max(r, 0.35) };
   });
 }
 
-/** 0→1 で 0.25→1 になる緩やかな立ち上がり */
-function taper(t: number): number {
+/** 0→1 で min→1 になる緩やかな立ち上がり */
+function taper(t: number, min: number): number {
   if (t >= 1) return 1;
   const u = Math.max(0, t);
-  return 0.25 + 0.75 * (1 - (1 - u) * (1 - u));
+  return min + (1 - min) * (1 - (1 - u) * (1 - u));
 }
 
 /**
@@ -117,18 +142,34 @@ function strokePath(stroke: Stroke): Path2D {
   return p;
 }
 
+export function isMarker(stroke: Stroke): boolean {
+  return stroke.pen === "marker";
+}
+
+function fillStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, path: Path2D) {
+  if (isMarker(stroke)) {
+    // 乗算で重ねる: 下の文字は透け、マーカー同士が重なると少し濃くなる
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = MARKER_VALUES[stroke.color as MarkerColor] ?? MARKER_VALUES.yellow;
+    ctx.fill(path, "nonzero");
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = COLOR_VALUES[stroke.color as PenColor] ?? COLOR_VALUES.black;
+  ctx.fill(path, "nonzero");
+}
+
 export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
   if (stroke.points.length === 0) return;
-  ctx.fillStyle = COLOR_VALUES[stroke.color];
-  ctx.fill(strokePath(stroke), "nonzero");
+  fillStroke(ctx, stroke, strokePath(stroke));
 }
 
 /** 書いている途中のストローク（tip はペン先までの未確定の点。予測点を含む） */
 export function drawLiveStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, tip: Point[]) {
   const points = tip.length > 0 ? [...stroke.points, ...tip] : stroke.points;
   if (points.length === 0) return;
-  ctx.fillStyle = COLOR_VALUES[stroke.color];
-  ctx.fill(buildStrokePath(stroke, points, false), "nonzero");
+  fillStroke(ctx, stroke, buildStrokePath(stroke, points, false));
 }
 
 export interface Bounds {
@@ -157,18 +198,16 @@ export function strokeBounds(stroke: Stroke): Bounds {
   return b;
 }
 
-const GRID = 40;
-
 /**
  * 無制限キャンバスの背景（白 + 方眼／ドット）。ctx はページ座標に変換済みであること。
  * scale は表示倍率（縮小時は線が詰まりすぎないよう間引く）
  */
-export function drawBackground(ctx: CanvasRenderingContext2D, bg: Background, visible: Bounds, scale: number) {
+export function drawBackground(ctx: CanvasRenderingContext2D, bg: Background, grid: number, visible: Bounds, scale: number) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(visible.minX, visible.minY, visible.maxX - visible.minX, visible.maxY - visible.minY);
   if (bg === "plain") return;
 
-  let step = GRID;
+  let step = grid;
   while (step * scale < 14) step *= 2;
   const x0 = Math.floor(visible.minX / step) * step;
   const y0 = Math.floor(visible.minY / step) * step;

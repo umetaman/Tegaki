@@ -39,6 +39,11 @@ export async function getAll<T>(store: string): Promise<T[]> {
   return promisify(db.transaction(store, "readonly").objectStore(store).getAll() as IDBRequest<T[]>);
 }
 
+export async function get<T>(store: string, key: string): Promise<T | undefined> {
+  const db = await openDb();
+  return promisify(db.transaction(store, "readonly").objectStore(store).get(key) as IDBRequest<T | undefined>);
+}
+
 export async function put<T>(store: string, value: T): Promise<void> {
   const db = await openDb();
   await promisify(db.transaction(store, "readwrite").objectStore(store).put(value));
