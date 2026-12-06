@@ -1,18 +1,58 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
-export default defineConfig(({ mode }) => {
-  // ルートの .env から API サーバーのポートだけを読む（VITE_ 接頭辞のない値はクライアントに埋め込まれない）
-  const env = loadEnv(mode, "..", "");
-  const apiPort = env.API_PORT ?? "8787";
+/** ブラウザから直接呼ぶ生成 AI の API（API キーを送ってよい先はここだけ） */
+const AI_ENDPOINTS = [
+  "https://api.anthropic.com",
+  "https://generativelanguage.googleapis.com",
+  "https://api.openai.com",
+  // この端末で動かすローカル LLM（Ollama など）
+  "http://localhost:*",
+  "http://127.0.0.1:*",
+];
+
+/**
+ * 本番ビルドに Content Security Policy を入れる。
+ * - スクリプトは自分のファイルだけ（外部スクリプトやインラインスクリプトは実行させない）
+ * - 通信先は自分と上の API だけ（万一スクリプトが混入しても、API キーをほかへ送れないようにする）
+ * 開発サーバーは HMR のために inline script や WebSocket を使うので、ビルド時だけ付ける。
+ */
+function csp(extraConnect: string[]): Plugin {
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob: data:",
+    "font-src 'self'",
+    `connect-src 'self' ${[...AI_ENDPOINTS, ...extraConnect].join(" ")}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
   return {
-    plugins: [react()],
+    name: "tegaki-csp",
+    apply: "build",
+    transformIndexHtml: () => [
+      { tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: policy }, injectTo: "head-prepend" },
+      { tag: "meta", attrs: { name: "referrer", content: "no-referrer" }, injectTo: "head-prepend" },
+    ],
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  // OpenAI 互換の別サービスを使うときは、ルートの .env に CSP_CONNECT_SRC（空白区切りの URL）を書いてビルドする
+  // （VITE_ 接頭辞のない値はクライアントのコードには埋め込まれない）
+  const env = loadEnv(mode, "..", "");
+  const extra = (env.CSP_CONNECT_SRC ?? "").split(/\s+/).filter(Boolean);
+  return {
+    plugins: [react(), csp(extra)],
+    // 静的サイトとしてどこに置いても動くよう、相対パスで出力する
+    base: "./",
     server: {
       host: true,
       port: 5173,
-      proxy: {
-        "/api": `http://localhost:${apiPort}`,
-      },
     },
   };
 });

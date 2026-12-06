@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { DEFAULT_AI_CONFIG, type AiConfig } from "../ai/types";
 import type { Background, GridSize, MarkerColor, PenColor, PenSize, PenType, PressureCurve, Smoothing, Tool } from "../canvas/types";
 
 export interface Settings {
@@ -14,6 +15,8 @@ export interface Settings {
   smoothing: Smoothing;
   refSidebarOpen: boolean;
   templateId: string;
+  /** 生成 AI の設定（API キーは含めない。キーは ai/keyStore.ts で暗号化して別管理） */
+  ai: AiConfig;
 }
 
 const KEY = "tegaki.settings.v1";
@@ -31,13 +34,16 @@ const DEFAULTS: Settings = {
   smoothing: "low",
   refSidebarOpen: false,
   templateId: "spec",
+  ai: DEFAULT_AI_CONFIG,
 };
 
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULTS;
-    return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+    const saved = JSON.parse(raw) as Partial<Settings>;
+    const ai = { ...DEFAULT_AI_CONFIG, ...saved.ai, models: { ...DEFAULT_AI_CONFIG.models, ...saved.ai?.models } };
+    return { ...DEFAULTS, ...saved, ai };
   } catch {
     return DEFAULTS;
   }

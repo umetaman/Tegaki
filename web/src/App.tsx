@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { ApiError, convertImage, fetchTemplates, type TemplateInfo } from "./api";
+import { convertImage } from "./ai/convert";
+import { AiError } from "./ai/errors";
+import { listTemplates } from "./ai/prompts";
 import { exportStrokesToPng } from "./canvas/export";
 import { HandwritingCanvas } from "./canvas/HandwritingCanvas";
 import { GRID_SIZES, type Stroke } from "./canvas/types";
@@ -10,6 +12,7 @@ import { PageListDialog } from "./components/PageListDialog";
 import { RefSidebar } from "./components/RefSidebar";
 import { RefViewer } from "./components/RefViewer";
 import { ResultPanel, type ConvertState } from "./components/ResultPanel";
+import { AiSettingsDialog } from "./components/AiSettingsDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Snackbar } from "./components/Snackbar";
 import { Toolbar } from "./components/Toolbar";
@@ -18,7 +21,10 @@ import { useRefImages } from "./state/refImages";
 import { useSettings } from "./state/settings";
 import { DEFAULT_SYMBOL_RULES } from "./state/symbolRules";
 
-type Modal = "none" | "clear" | "pages" | "settings" | "deleteRef";
+type Modal = "none" | "clear" | "pages" | "settings" | "ai" | "deleteRef";
+
+/** 変換テンプレート（prompts/templates/ をビルド時に取り込んだもの） */
+const TEMPLATES = listTemplates();
 
 /** ページごとの変換状態（Phase 2 はメモリ上のみ。Phase 3 で IndexedDB に保存） */
 interface PageResult {
@@ -32,7 +38,7 @@ export default function App() {
   const [settings, updateSettings] = useSettings();
   const [state, dispatch] = useReducer(pagesReducer, undefined, initPagesState);
   const [modal, setModal] = useState<Modal>("none");
-  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
+  const templates = TEMPLATES;
   const [results, setResults] = useState<Record<string, PageResult>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
@@ -46,18 +52,12 @@ export default function App() {
   const result = results[state.currentId];
   const converting = Object.values(results).some((r) => r.state.status === "loading");
 
+  // 保存されていたテンプレートがなくなっていたら、先頭のテンプレートにする
   useEffect(() => {
-    fetchTemplates()
-      .then((list) => {
-        setTemplates(list);
-        if (list.length > 0 && !list.some((t) => t.id === settings.templateId)) {
-          updateSettings({ templateId: list[0].id });
-        }
-      })
-      .catch((e: unknown) => setSnackbar(e instanceof ApiError ? e.message : "テンプレートを読み込めませんでした"));
-    // 起動時に1回だけ読み込む
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (templates.length > 0 && !templates.some((t) => t.id === settings.templateId)) {
+      updateSettings({ templateId: templates[0].id });
+    }
+  }, [templates, settings.templateId, updateSettings]);
 
   const onStrokeEnd = useCallback((stroke: Stroke) => dispatch({ type: "addStroke", stroke }), []);
   const onErase = useCallback((ids: string[]) => dispatch({ type: "erase", ids }), []);
@@ -82,7 +82,11 @@ export default function App() {
     setPageResult(pageId, { image, templateId, state: { status: "loading", templateName: name } });
     setPanelOpen(true);
     try {
-      const res = await convertImage({ image, template: templateId, symbolRules: DEFAULT_SYMBOL_RULES }, controller.signal);
+      const res = await convertImage(
+        { image, template: templateId, symbolRules: DEFAULT_SYMBOL_RULES },
+        settings.ai,
+        controller.signal,
+      );
       setPageResult(pageId, {
         image,
         templateId,
@@ -98,7 +102,9 @@ export default function App() {
       });
     } catch (e) {
       if (controller.signal.aborted) return;
-      const message = e instanceof ApiError ? e.message : "予期しないエラーが発生しました。";
+      const message = e instanceof AiError ? e.message : "予期しないエラーが発生しました。";
+      // キーやモデルの設定が足りないときは、設定画面を開いてすぐ直せるようにする
+      if (e instanceof AiError && (e.code === "no_key" || e.code === "locked" || e.code === "config")) setModal("ai");
       setPageResult(pageId, { image, templateId, state: { status: "error", templateName: name, message } });
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -276,7 +282,15 @@ export default function App() {
         />
       )}
       {modal === "settings" && (
-        <SettingsDialog settings={settings} onChange={updateSettings} onClose={() => setModal("none")} />
+        <SettingsDialog
+          settings={settings}
+          onChange={updateSettings}
+          onClose={() => setModal("none")}
+          onOpenAi={() => setModal("ai")}
+        />
+      )}
+      {modal === "ai" && (
+        <AiSettingsDialog config={settings.ai} onChange={(ai) => updateSettings({ ai })} onClose={() => setModal("none")} />
       )}
     </div>
   );

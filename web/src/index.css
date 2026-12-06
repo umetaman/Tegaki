@@ -1170,3 +1170,127 @@ mark.illegible {
   font-variant-numeric: tabular-nums;
   z-index: 3;
 }
+
+/* ---------- 生成 AI の設定 ---------- */
+.text-input {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--md-outline);
+  border-radius: var(--md-shape-xs, 4px);
+  background: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 16px; /* iOS で入力時に拡大されないよう 16px 以上 */
+}
+
+.text-input:focus {
+  outline: none;
+  border: 2px solid var(--md-primary);
+  padding: 0 15px;
+}
+
+.key-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.key-hint {
+  margin-left: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--md-on-surface-variant);
+}
+
+.key-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.key-form .text-input {
+  flex: 1;
+}
+
+.key-form-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.key-form-column .setting-label {
+  margin: 6px 0 0;
+}
+
+.key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.radio-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--md-on-surface);
+  cursor: pointer;
+}
+
+.radio-row input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--md-primary);
+}
+
+.radio-row.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.key-message {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--md-shape-md);
+  font-size: 14px;
+}
+
+.key-message.ok {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.key-message.info {
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+}
+
+.key-message.error,
+.setting-help.warn {
+  background: var(--md-error-container, #ffdad6);
+  color: var(--md-on-error-container, #410002);
+}
+
+.setting-help.warn {
+  padding: 8px 12px;
+  border-radius: var(--md-shape-md);
+}
+
+.key-tips {
+  margin: 0 0 8px;
+  padding-left: 1.2em;
+}
+
+.key-tips li + li {
+  margin-top: 4px;
+}

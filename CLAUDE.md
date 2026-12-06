@@ -9,11 +9,11 @@
 - フロントエンド: Vite + React + TypeScript
 - 手書き: HTML Canvas + Pointer Events（外部の描画ライブラリは使わない。必要になったら相談する）
 - 状態保存: IndexedDB（描画データと変換履歴）、localStorage（設定）
-- バックエンド: Hono（Node.js 上で動かす）。役割は生成 AI の API への中継のみ
-- 生成 AI: `.env` の `AI_PROVIDER` で切り替える（`server/src/providers/`）
-  - `anthropic`（既定）: 公式 SDK `@anthropic-ai/sdk`。モデルは `ANTHROPIC_MODEL`
-  - `gemini`: Gemini REST API を fetch で直接呼ぶ。モデルは `GEMINI_MODEL`
-  - `openai`: OpenAI 互換 Chat Completions を fetch で直接呼ぶ。`OPENAI_BASE_URL` でローカル LLM（Ollama 等）も可
+- バックエンド: なし。**ブラウザだけで完結する静的サイト**。生成 AI の API はブラウザから直接呼ぶ（`web/src/ai/`）
+- 生成 AI: アプリの「生成 AI の設定」で切り替える（設定は localStorage、API キーは `ai/keyStore.ts`）
+  - Claude（既定）: Messages API を fetch で直接呼ぶ（`anthropic-dangerous-direct-browser-access` ヘッダー、`anthropic-version: 2026-10-21`）。SDK を web に入れるのは依存追加になるため未導入
+  - Gemini: REST API `generateContent`（キーは `x-goog-api-key` ヘッダー）
+  - OpenAI 互換: Chat Completions。接続先 URL を変えればローカル LLM（Ollama 等。CORS 許可が必要）も可
 - Markdown 表示: `marked` + `DOMPurify`（AI の出力は必ずサニタイズしてから HTML にする）
 - デザイン: Material Design 3 を参考にした自前の CSS（`web/src/index.css` の `--md-*` トークン）。UI ライブラリは使わない
 - PWA: `vite-plugin-pwa`（Phase 4 で導入）
@@ -24,20 +24,20 @@
 ```
 tegaki-spec/
 ├── CLAUDE.md
-├── .env.example
+├── .env.example     # ビルド時の任意設定（CSP の通信許可の追加のみ。API キーは書かない）
 ├── docs/            # SPEC.md, KICKOFF.md
-├── prompts/         # 変換用のシステムプロンプトと出力テンプレート（Markdown）
-├── web/             # フロントエンド（Vite）
-└── server/          # Hono の API サーバー
+├── prompts/         # 変換用のシステムプロンプトと出力テンプレート（Markdown。ビルド時に取り込む）
+└── web/             # アプリ本体（Vite）
 ```
 
 ## コマンド
 
-npm workspaces 構成（`web/`, `server/`）。ルートで実行する。
+npm workspaces 構成（`web/` のみ）。ルートで実行する。
 
 - `npm install` — 依存関係のインストール
-- `npm run dev` — web（Vite, :5173, `--host` で LAN 公開）と server（Hono, `API_PORT` 既定 8787）を同時に起動。`/api` は Vite から server へプロキシ
-- `npm run build` — 本番ビルド（web: `web/dist`, server: `server/dist`）
+- `npm run dev` — 開発サーバー（Vite, :5173, `--host` で LAN 公開）
+- `npm run build` — 本番ビルド（`web/dist`。相対パスで出力するので、どの静的ホスティングにも置ける）
+- `npm run preview` — ビルド結果の確認（:4173。CSP 付きの本番と同じ状態）
 - `npm run typecheck` / `npm run lint` — 型チェックとリント
 
 ## 実装メモ
@@ -54,16 +54,22 @@ npm workspaces 構成（`web/`, `server/`）。ルートで実行する。
   - 曲線は centripetal Catmull-Rom（点の間隔が不揃いでも角が出ない）。太さは前後のサンプルで平均して筆圧の揺れをならす
   - 蛍光マーカー（`pen: "marker"`、色は `MarkerColor`）は `multiply` で塗る。書いている途中は live 層に `mix-blend-mode: multiply` を付ける
 - 参考画像への書き込みは `RefViewer` が `HandwritingCanvas` を `underlay`（下敷き画像）付きで再利用する。`readOnly` のときはペン・マウスでも移動だけ
-- 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki"、ストア `refImages`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
+- 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki" v2、ストア `refImages` と `secrets`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
 - ページと Undo/Redo は `web/src/state/pages.ts` の reducer（メモリ上のみ。IndexedDB 保存は Phase 3）
-- 変換: `web/src/canvas/export.ts` で PNG 化 → `POST /api/convert` → `server/src/convert.ts` → `getProvider()`。変換結果も Phase 3 まではメモリ上のみ
-- 新しい生成 AI を足すときは `server/src/providers/` に `Provider` を実装して `index.ts` に登録する
+- 変換: `web/src/canvas/export.ts` で PNG 化 → `ai/convert.ts`（キー取得・プロンプト組み立て・90 秒タイムアウト）→ `ai/providers.ts` の `generate()`。変換結果も Phase 3 まではメモリ上のみ
+  - プロンプトは `ai/prompts.ts` が `import.meta.glob` で `prompts/` をビルド時に取り込む
+  - 新しい生成 AI を足すときは `ai/providers.ts` に generate/testConnection の分岐を足し、`ai/types.ts` の `ProviderId` に追加。CSP の `connect-src`（`web/vite.config.ts`）にも接続先を足す
+- API キー: `ai/keyStore.ts`。保存方法は device（取り出し不可の AES-GCM 鍵で暗号化して IndexedDB `secrets`）／passphrase（PBKDF2 60 万回）／session（メモリのみ）。Web Crypto は安全な接続（https・localhost）でしか使えないので、LAN の http では session のみ
+- 本番ビルドには CSP（`web/vite.config.ts` の `csp()`）が入る。`script-src 'self'`、`connect-src` は生成 AI の API と localhost のみ
 - 設定（ツール・ペン種別・色・太さ・筆圧の感度・手ぶれ補正・指で描く・背景・サイドバー開閉）は localStorage（`tegaki.settings.v1`）
 
 ## 守るべきルール
 
-- **APIキーは絶対にフロントエンドに含めない。** 各 API キーは server 側の `.env` からのみ読む。`.env` はコミットしない
-- サーバーは受け取った画像を保存・ログ出力しない
+- **API キーをコード・ビルド・リポジトリに含めない。** キーはユーザーがアプリの設定画面で入力し、`ai/keyStore.ts` で暗号化して端末内だけに保存する
+  - キーは HTTP ヘッダーでのみ送る（URL・クエリ・ログ・エラーメッセージ・localStorage に平文で置かない）
+  - キーの送信先は選んだ生成 AI の API だけ。本番は CSP の `connect-src` で通信先を制限している（広げるときはユーザーに確認）
+- 手書きの画像やキーを console に出さない
+- AI の出力は必ず DOMPurify でサニタイズしてから HTML にする（XSS はキーの漏えいに直結する）
 - 変換用プロンプトはコードに直書きせず `prompts/` の Markdown ファイルから読み込む（ユーザーが自分で調整できるように）
 - UI の文言は日本語
 - タッチ操作はタブレット実機での使用を前提に設計する（ボタンは指で押せる大きさ、ペンと指の入力を区別する）

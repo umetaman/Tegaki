@@ -6,8 +6,8 @@
 2. **Claude Code** をインストールしてサインインしておく
 3. **Anthropic の API キー**を Claude Console（https://console.anthropic.com）で発行する
    - アプリの変換機能が API を使うためのキーで、Claude Code の契約とは別に、使った分だけ課金される
-4. このフォルダ（`tegaki-spec/`）を好きな場所に置き、`.env.example` をコピーして `.env` を作り、API キーを書き込む
-   - `.env` は Git にコミットしない（`.gitignore` に含める）
+4. このフォルダ（`tegaki-spec/`）を好きな場所に置く
+   - ※ 現在はブラウザだけで完結する構成。API キーはアプリの「設定」→「生成 AI と API キーの設定」で入力する（`.env` には書かない）
 5. タブレットと PC を**同じ Wi-Fi** につないでおく（開発中、PC で動かしたアプリをタブレットから開くため）
 
 ## 起動

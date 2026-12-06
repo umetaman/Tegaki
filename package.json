@@ -3,18 +3,17 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "web",
-    "server"
+    "web"
   ],
   "scripts": {
-    "dev": "concurrently -k -n web,server -c cyan,magenta \"npm:dev -w web\" \"npm:dev -w server\"",
-    "build": "npm run build -w web && npm run build -w server",
-    "typecheck": "npm run typecheck -w web && npm run typecheck -w server",
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "preview": "npm run preview -w web",
+    "typecheck": "npm run typecheck -w web",
     "lint": "eslint ."
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "concurrently": "^10.1.0",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",

@@ -7,14 +7,15 @@ interface Props {
   settings: Settings;
   onChange: (patch: Partial<Settings>) => void;
   onClose: () => void;
+  onOpenAi: () => void;
 }
 
-interface Option<T extends string> {
+export interface Option<T extends string> {
   id: T;
   label: string;
 }
 
-function Segmented<T extends string>({
+export function Segmented<T extends string>({
   options,
   value,
   onChange,
@@ -60,9 +61,15 @@ const SMOOTHING: Option<Smoothing>[] = [
   { id: "high", label: "強" },
 ];
 
-export function SettingsDialog({ settings, onChange, onClose }: Props) {
+export function SettingsDialog({ settings, onChange, onClose, onOpenAi }: Props) {
   return (
     <Dialog title="設定" onClose={onClose} footer={<button className="btn btn-text" onClick={onClose}>閉じる</button>}>
+      <section className="setting-row">
+        <div className="setting-label">生成 AI</div>
+        <button className="btn btn-tonal" onClick={onOpenAi}>
+          生成 AI と API キーの設定…
+        </button>
+      </section>
       <section className="setting-row">
         <div className="setting-label">筆圧の感度</div>
         <Segmented options={CURVES} value={settings.pressureCurve} onChange={(pressureCurve) => onChange({ pressureCurve })} />

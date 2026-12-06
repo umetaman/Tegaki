@@ -3,9 +3,11 @@
  * Phase 3 でページや変換履歴のストアを足すときは DB_VERSION を上げ、onupgradeneeded に追記する。
  */
 const DB_NAME = "tegaki";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORE_REF_IMAGES = "refImages";
+/** 暗号化した API キーと、その暗号鍵（v2 で追加） */
+export const STORE_SECRETS = "secrets";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -16,6 +18,9 @@ export function openDb(): Promise<IDBDatabase> {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_REF_IMAGES)) {
         db.createObjectStore(STORE_REF_IMAGES, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(STORE_SECRETS)) {
+        db.createObjectStore(STORE_SECRETS, { keyPath: "id" });
       }
     };
     req.onsuccess = () => resolve(req.result);

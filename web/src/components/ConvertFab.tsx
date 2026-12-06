@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { TemplateInfo } from "../api";
+import type { TemplateInfo } from "../ai/prompts";
 import { CheckIcon, ExpandIcon, SparkleIcon } from "./icons";
 
 interface Props {
