@@ -1985,3 +1985,124 @@ body {
 .update-bar .btn-text {
   color: #fff;
 }
+
+/* ---- 変換の履歴 */
+.history-empty {
+  padding: 8px 0 16px;
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--md-shape-lg);
+}
+
+.history-item.active {
+  background: rgba(0, 122, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 255, 0.25);
+}
+
+.history-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: none;
+  border-radius: var(--md-shape-lg);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.history-open:active {
+  background: rgba(118, 118, 128, 0.12);
+}
+
+.history-thumb {
+  flex: none;
+  width: 72px;
+  height: 54px;
+  object-fit: contain;
+  border-radius: var(--md-shape-sm);
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.history-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--md-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-text .label-medium {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 追加の指示 */
+.menu-divider {
+  height: 0.5px;
+  margin: 6px 8px;
+  background: var(--md-outline-variant);
+}
+
+.menu-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-secondary-container);
+  color: var(--md-primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.instr-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--md-primary);
+}
+
+.instructions-input {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  margin-top: 12px;
+  padding: 12px;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: vertical;
+  color: var(--md-on-surface);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.instructions-count {
+  margin-top: 4px;
+  text-align: right;
+}

@@ -13,6 +13,7 @@ import {
   SettingsIcon,
   TrashIcon,
   UndoIcon,
+  HistoryIcon,
 } from "./icons";
 
 interface Props {
@@ -40,6 +41,7 @@ interface Props {
   onPaste: () => void;
   onOpenProjects: () => void;
   onOpenSettings: () => void;
+  onOpenHistory: () => void;
   onToggleResult: () => void;
   onToggleRefSidebar: () => void;
 }
@@ -188,6 +190,9 @@ export function Toolbar(props: Props) {
         <button className="tool-btn wide" onClick={props.onOpenProjects} aria-label={`プロジェクト一覧（開いているのは「${props.projectName}」）`}>
           <PagesIcon />
           <span className="tool-label project-label">{props.projectName}</span>
+        </button>
+        <button className="tool-btn" onClick={props.onOpenHistory} aria-label="変換の履歴">
+          <HistoryIcon />
         </button>
         <button className="tool-btn" onClick={props.onOpenSettings} aria-label="設定">
           <SettingsIcon />

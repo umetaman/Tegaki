@@ -96,3 +96,12 @@ export const FitIcon = () => (
 export const LassoIcon = () => (
   <Icon><path d="M7 17.5C4.6 16.3 3 14.3 3 12c0-4.4 4-8 9-8s9 3.6 9 8-4 8-9 8c-1 0-2-.1-2.9-.4" strokeDasharray="3 2.5" /><circle cx="8" cy="19" r="2" /><path d="M8 21v2" /></Icon>
 );
+export const HistoryIcon = () => (
+  <Icon><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></Icon>
+);
+export const ShareIcon = () => (
+  <Icon><path d="M12 3v12" /><path d="m8 7 4-4 4 4" /><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" /></Icon>
+);
+export const InstructionsIcon = () => (
+  <Icon><path d="M4 5h16" /><path d="M4 10h10" /><path d="M4 15h7" /><path d="m14 19 6-6 2 2-6 6h-2z" /></Icon>
+);

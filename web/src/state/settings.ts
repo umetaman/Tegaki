@@ -18,6 +18,8 @@ export interface Settings {
   refSidebarOpen: boolean;
   sidebarTab: SidebarTab;
   templateId: string;
+  /** 変換のときにプロンプトへ書き足す「追加の指示」 */
+  customInstructions: string;
   /** 生成 AI の設定（API キーは含めない。キーは ai/keyStore.ts で暗号化して別管理） */
   ai: AiConfig;
 }
@@ -40,6 +42,7 @@ const DEFAULTS: Settings = {
   refSidebarOpen: false,
   sidebarTab: "images",
   templateId: "spec",
+  customInstructions: "",
   ai: DEFAULT_AI_CONFIG,
 };
 

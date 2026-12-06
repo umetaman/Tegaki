@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TemplateInfo } from "../ai/prompts";
-import { CheckIcon, ExpandIcon, SparkleIcon } from "./icons";
+import { CheckIcon, ExpandIcon, InstructionsIcon, SparkleIcon } from "./icons";
 
 interface Props {
   templates: TemplateInfo[];
@@ -9,10 +9,13 @@ interface Props {
   busy: boolean;
   onSelectTemplate: (id: string) => void;
   onConvert: () => void;
+  /** 追加の指示が書かれているか */
+  hasInstructions: boolean;
+  onEditInstructions: () => void;
 }
 
 /** 右下のテンプレート選択チップ + 変換 FAB */
-export function ConvertFab({ templates, templateId, disabled, busy, onSelectTemplate, onConvert }: Props) {
+export function ConvertFab({ templates, templateId, disabled, busy, onSelectTemplate, onConvert, hasInstructions, onEditInstructions }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const current = templates.find((t) => t.id === templateId);
   return (
@@ -37,11 +40,26 @@ export function ConvertFab({ templates, templateId, disabled, busy, onSelectTemp
               </button>
             ))}
             {templates.length === 0 && <div className="menu-item muted">テンプレートを読み込めません</div>}
+            <div className="menu-divider" />
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onEditInstructions();
+              }}
+            >
+              <span className="menu-check">
+                <InstructionsIcon />
+              </span>
+              追加の指示…{hasInstructions && <span className="menu-badge">設定中</span>}
+            </button>
           </div>
         </>
       )}
       <button className="chip chip-assist elevated" onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu">
         {current?.name ?? "テンプレート"}
+        {hasInstructions && <span className="instr-dot" aria-label="追加の指示あり" />}
         <ExpandIcon />
       </button>
       <button className="fab fab-extended" onClick={onConvert} disabled={disabled || busy}>

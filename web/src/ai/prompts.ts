@@ -47,7 +47,12 @@ function formatSymbolRules(rules: SymbolRule[]): string {
   return rules.map((r) => `- 「${r.symbol}」: ${r.meaning}`).join("\n");
 }
 
-export function buildSystemPrompt(templateBody: string, rules: SymbolRule[]): string {
+/** instructions: ユーザーがアプリで書いた「追加の指示」（空なら「（なし）」） */
+export function buildSystemPrompt(templateBody: string, rules: SymbolRule[], instructions = ""): string {
   const system = normalize(Object.values(systemFiles)[0] ?? "");
-  return system.replace("{{symbolRules}}", formatSymbolRules(rules)).replace("{{template}}", templateBody);
+  // 置き換え文字列の $ が特別扱いされないよう、関数で置き換える
+  return system
+    .replace("{{symbolRules}}", () => formatSymbolRules(rules))
+    .replace("{{template}}", () => templateBody)
+    .replace("{{customInstructions}}", () => instructions.trim() || "（なし）");
 }

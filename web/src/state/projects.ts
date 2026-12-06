@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Stroke } from "../canvas/types";
-import { getAll, put, remove, STORE_PROJECTS, STORE_REF_IMAGES, STORE_SNIPPETS } from "../storage/db";
+import { getAll, put, remove, STORE_HISTORY, STORE_PROJECTS, STORE_REF_IMAGES, STORE_SNIPPETS } from "../storage/db";
 
 /** プロジェクト = 1つの無制限キャンバス + 参考画像 + 手書きメモ */
 export interface Project {
@@ -50,9 +50,9 @@ function saveCurrentId(id: string) {
   }
 }
 
-/** プロジェクトに属する参考画像・メモをまとめて削除する */
+/** プロジェクトに属する参考画像・メモ・変換の履歴をまとめて削除する */
 async function deleteProjectData(projectId: string) {
-  for (const store of [STORE_REF_IMAGES, STORE_SNIPPETS]) {
+  for (const store of [STORE_REF_IMAGES, STORE_SNIPPETS, STORE_HISTORY]) {
     const recs = await getAll<{ id: string; projectId?: string }>(store);
     for (const r of recs) if (projectOf(r) === projectId) await remove(store, r.id);
   }

@@ -24,7 +24,7 @@ function stripCodeFence(text: string): string {
 
 /** 手書きの画像を Markdown に変換する（ブラウザから生成 AI の API を直接呼ぶ） */
 export async function convertImage(
-  req: { image: string; template: string; symbolRules: SymbolRule[] },
+  req: { image: string; template: string; symbolRules: SymbolRule[]; instructions?: string },
   config: AiConfig,
   signal: AbortSignal,
 ): Promise<ConvertResult> {
@@ -45,7 +45,7 @@ export async function convertImage(
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   try {
     const result = await generate(config, apiKey, {
-      system: buildSystemPrompt(template.body, req.symbolRules),
+      system: buildSystemPrompt(template.body, req.symbolRules, req.instructions),
       userText: USER_TEXT,
       image: m[2],
       mediaType: m[1] as GenerateInput["mediaType"],

@@ -66,9 +66,12 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
 - コピー・貼り付け: `canvas/clipboard.ts` の `toSnippet`（左上を原点にそろえる）／`placeSnippet`（新しい id で配置）。貼り付けは reducer `addStrokes` → `CanvasApi.selectWhenAdded` で選択状態にする。手書きメモのストックは `state/snippets.ts`（IndexedDB `snippets`）
 - 参考画像への書き込みは `RefViewer` が `HandwritingCanvas` を `underlay`（下敷き画像）付きで再利用する。`readOnly` のときはペン・マウスでも移動だけ
 - 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki" v2、ストア `refImages` と `secrets`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
-- プロジェクト（キャンバス1枚 + 参考画像 + メモ）は `state/projects.ts`（IndexedDB `projects`、DB v4。開いている id は localStorage `tegaki.currentProject.v1`）。参考画像・メモは `projectId` を持ち、持たない古いデータは `LEGACY_PROJECT_ID` のもの
+- プロジェクト（キャンバス1枚 + 参考画像 + メモ）は `state/projects.ts`（IndexedDB `projects`。開いている id は localStorage `tegaki.currentProject.v1`）。参考画像・メモは `projectId` を持ち、持たない古いデータは `LEGACY_PROJECT_ID` のもの
 - 開いているキャンバスと Undo/Redo は `state/canvasHistory.ts` の reducer（履歴はメモリ上のみ）。`App.tsx` が 0.4 秒遅らせて自動保存し、切り替え・pagehide の前にすぐ保存する
-- 変換: `web/src/canvas/export.ts` で PNG 化 → `ai/convert.ts`（キー取得・プロンプト組み立て・90 秒タイムアウト）→ `ai/providers.ts` の `generate()`。変換結果も Phase 3 まではメモリ上のみ
+- 変換: `web/src/canvas/export.ts` で PNG 化 → `ai/convert.ts`（キー取得・プロンプト組み立て・90 秒タイムアウト）→ `ai/providers.ts` の `generate()`
+  - 変換の履歴は `state/history.ts`（IndexedDB `history`、DB v5。プロジェクトごと。結果の Markdown・テンプレート・モデル・追加の指示・変換した PNG を保存）。結果パネルでの編集は 0.6 秒遅らせて履歴にも反映。一覧は `HistoryDialog`（ツールバーの時計のアイコン）
+  - 追加の指示: 設定 `customInstructions`（すべてのプロジェクト共通）。`prompts/system.md` の `{{customInstructions}}` に入る（空なら「（なし）」）。編集は変換ボタン横のテンプレートのメニュー →「追加の指示…」
+  - 送る: 結果パネルの「送る」は Web Share API（`clipboard.ts` の `shareMarkdown`。.md ファイル、だめならテキスト）。AirDrop・LocalSend などで同じネットワークの別の端末へ送る。使えない環境ではボタンを出さない
   - プロンプトは `ai/prompts.ts` が `import.meta.glob` で `prompts/` をビルド時に取り込む
   - 新しい生成 AI を足すときは `ai/providers.ts` に generate/testConnection の分岐を足し、`ai/types.ts` の `ProviderId` に追加。CSP の `connect-src`（`web/vite.config.ts`）にも接続先を足す
 - API キー: `ai/keyStore.ts`。保存方法は device（取り出し不可の AES-GCM 鍵で暗号化して IndexedDB `secrets`）／passphrase（PBKDF2 60 万回）／session（メモリのみ）。Web Crypto は安全な接続（https・localhost）でしか使えないので、LAN の http では session のみ

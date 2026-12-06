@@ -7,10 +7,13 @@ import { HandwritingCanvas, type CanvasApi, type SelectionCommand } from "./canv
 import { placeSnippet, toSnippet, type StrokeSnippet } from "./canvas/clipboard";
 import { useSnippets, type Snippet } from "./state/snippets";
 import { GRID_SIZES, type Stroke } from "./canvas/types";
-import { copyText, downloadMarkdown, fileBaseName } from "./clipboard";
+import { canShare, copyText, downloadMarkdown, fileBaseName, shareMarkdown } from "./clipboard";
 import { ConvertFab } from "./components/ConvertFab";
 import { ConfirmDialog } from "./components/Dialog";
 import { ProjectListDialog, RenameDialog } from "./components/ProjectListDialog";
+import { HistoryDialog } from "./components/HistoryDialog";
+import { InstructionsDialog } from "./components/InstructionsDialog";
+import { countAllHistory, useHistory, type HistoryEntry } from "./state/history";
 import { RefSidebar } from "./components/RefSidebar";
 import { RefViewer } from "./components/RefViewer";
 import { ResultPanel, type ConvertState } from "./components/ResultPanel";
@@ -32,6 +35,9 @@ type Modal =
   | "none"
   | "clear"
   | "projects"
+  | "history"
+  | "instructions"
+  | { deleteHistory: HistoryEntry }
   | { renameProject: Project }
   | { deleteProject: Project }
   | "settings"
@@ -44,6 +50,11 @@ const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: s
   snippets: {
     title: "手書きメモをすべて削除しますか？",
     message: "すべてのプロジェクトの、サイドバーにストックした手書きメモを削除します。キャンバスに貼り付けた分は残ります。この操作は元に戻せません。",
+    confirm: "削除",
+  },
+  history: {
+    title: "変換の履歴をすべて削除しますか？",
+    message: "すべてのプロジェクトの、変換の履歴（結果のテキストと変換した画像）を削除します。この操作は元に戻せません。",
     confirm: "削除",
   },
   refImages: {
@@ -64,7 +75,7 @@ const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: s
   all: {
     title: "すべてのデータを消去しますか？",
     message:
-      "すべてのプロジェクト（キャンバス・参考画像・手書きメモ）、API キー、設定を消去し、アプリを開き直します。変換結果も消えます。この操作は元に戻せません。",
+      "すべてのプロジェクト（キャンバス・参考画像・手書きメモ・変換の履歴）、API キー、設定を消去し、アプリを開き直します。変換結果も消えます。この操作は元に戻せません。",
     confirm: "すべて消去",
   },
 };
@@ -78,6 +89,8 @@ interface ProjectResult {
   /** 再変換で同じ画像を使うために保持 */
   image: string;
   templateId: string;
+  /** 保存した変換の履歴の id（編集を履歴にも反映する） */
+  historyId?: string;
 }
 
 export default function App() {
@@ -101,6 +114,9 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null);
   const refImages = useRefImages(currentId);
   const memo = useSnippets(currentId);
+  const history = useHistory(currentId);
+  const [historyCount, setHistoryCount] = useState(0);
+  const historySaveTimer = useRef(0);
   const canvasApi = useRef<CanvasApi>(null);
   /** アプリ内のクリップボード（コピー・切り取りしたストローク） */
   const [clipboard, setClipboard] = useState<StrokeSnippet | null>(null);
@@ -238,6 +254,7 @@ export default function App() {
   const setPageResult = (pageId: string, r: ProjectResult) => setResults((prev) => ({ ...prev, [pageId]: r }));
 
   const runConvert = async (pageId: string, image: string, templateId: string) => {
+    const instructions = settings.customInstructions;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -246,13 +263,31 @@ export default function App() {
     setPanelOpen(true);
     try {
       const res = await convertImage(
-        { image, template: templateId, symbolRules: DEFAULT_SYMBOL_RULES },
+        { image, template: templateId, symbolRules: DEFAULT_SYMBOL_RULES, instructions },
         settings.ai,
         controller.signal,
       );
+      const convertedAt = Date.now();
+      // 履歴に残す（保存できなくても結果は表示する）
+      const entry = await history
+        .addEntry({
+          projectId: pageId,
+          createdAt: convertedAt,
+          templateId,
+          templateName: name,
+          markdown: res.markdown,
+          provider: res.provider,
+          model: res.model,
+          truncated: Boolean(res.truncated),
+          instructions,
+          image,
+        })
+        .catch(() => null);
+      if (!entry) setSnackbar("変換の履歴を保存できませんでした");
       setPageResult(pageId, {
         image,
         templateId,
+        historyId: entry?.id,
         state: {
           status: "done",
           templateName: name,
@@ -260,7 +295,7 @@ export default function App() {
           provider: res.provider,
           model: res.model,
           truncated: Boolean(res.truncated),
-          convertedAt: Date.now(),
+          convertedAt,
         },
       });
     } catch (e) {
@@ -276,7 +311,11 @@ export default function App() {
 
   const clearData = async (kind: ClearKind) => {
     try {
-      if (kind === "snippets") {
+      if (kind === "history") {
+        await history.clearAll();
+        setResults((prev) => Object.fromEntries(Object.entries(prev).map(([k, r]) => [k, { ...r, historyId: undefined }])));
+        setSnackbar("変換の履歴をすべて削除しました");
+      } else if (kind === "snippets") {
         await memo.clearSnippets();
         setSnackbar("手書きメモをすべて削除しました");
       } else if (kind === "refImages") {
@@ -331,6 +370,42 @@ export default function App() {
   const onEdit = (markdown: string) => {
     if (result?.state.status !== "done" || !projectId) return;
     setPageResult(projectId, { ...result, state: { ...result.state, markdown } });
+    // 編集は少し待ってから履歴にも反映する（1文字ごとに保存しない）
+    const id = result.historyId;
+    if (id) {
+      window.clearTimeout(historySaveTimer.current);
+      historySaveTimer.current = window.setTimeout(() => {
+        history.updateMarkdown(id, markdown).catch(() => setSnackbar("履歴を更新できませんでした"));
+      }, 600);
+    }
+  };
+
+  /** 履歴の1件を結果パネルに開く */
+  const openHistory = (e: HistoryEntry) => {
+    setModal("none");
+    setResults((prev) => ({
+      ...prev,
+      [e.projectId]: {
+        image: e.image,
+        templateId: e.templateId,
+        historyId: e.id,
+        state: {
+          status: "done",
+          templateName: e.templateName,
+          markdown: e.markdown,
+          provider: e.provider,
+          model: e.model,
+          truncated: e.truncated,
+          convertedAt: e.createdAt,
+        },
+      },
+    }));
+    setPanelOpen(true);
+  };
+
+  const onShare = async (md: string) => {
+    const r = await shareMarkdown(md, fileBaseName(md, new Date()));
+    if (r === "failed") setSnackbar("送れませんでした。コピーか .md の保存をお使いください");
   };
 
   const showPanel = panelOpen && result !== undefined;
@@ -398,7 +473,13 @@ export default function App() {
           canPaste={clipboard !== null}
           onPaste={onPaste}
           onOpenProjects={() => setModal("projects")}
-          onOpenSettings={() => setModal("settings")}
+          onOpenSettings={() => {
+            setModal("settings");
+            countAllHistory()
+              .then(setHistoryCount)
+              .catch(() => setHistoryCount(0));
+          }}
+          onOpenHistory={() => setModal("history")}
           onToggleResult={() => setPanelOpen((v) => !v)}
         />
         <ConvertFab
@@ -408,6 +489,8 @@ export default function App() {
           busy={converting}
           onSelectTemplate={(templateId) => updateSettings({ templateId })}
           onConvert={onConvert}
+          hasInstructions={settings.customInstructions.trim().length > 0}
+          onEditInstructions={() => setModal("instructions")}
         />
         {viewerImage && (
           <RefViewer
@@ -443,6 +526,7 @@ export default function App() {
           onEdit={onEdit}
           onCopy={async (md) => setSnackbar((await copyText(md)) ? "コピーしました" : "コピーできませんでした")}
           onDownload={(md) => downloadMarkdown(md, fileBaseName(md, new Date()))}
+          onShare={canShare() ? (md) => void onShare(md) : undefined}
         />
       )}
 
@@ -544,6 +628,7 @@ export default function App() {
           onOpenAi={() => setModal("ai")}
           refImageCount={refImages.images.length}
           snippetCount={memo.snippets.length}
+          historyCount={historyCount}
           onClearData={(kind) => setModal({ clearData: kind })}
         />
       )}
@@ -571,6 +656,42 @@ export default function App() {
             void clearData(kind);
           }}
           onCancel={() => setModal("settings")}
+        />
+      )}
+      {modal === "history" && (
+        <HistoryDialog
+          entries={history.entries}
+          activeId={result?.historyId ?? null}
+          onOpen={openHistory}
+          onDelete={(e) => setModal({ deleteHistory: e })}
+          onClose={() => setModal("none")}
+        />
+      )}
+      {typeof modal === "object" && "deleteHistory" in modal && (
+        <ConfirmDialog
+          title="履歴を削除しますか？"
+          message="この変換の履歴（結果のテキストと変換した画像）を削除します。この操作は元に戻せません。"
+          confirmLabel="削除"
+          onConfirm={() => {
+            const id = modal.deleteHistory.id;
+            setModal("history");
+            setResults((prev) =>
+              Object.fromEntries(Object.entries(prev).map(([k, r]) => [k, r.historyId === id ? { ...r, historyId: undefined } : r])),
+            );
+            history.removeEntry(id).catch(() => setSnackbar("削除できませんでした"));
+          }}
+          onCancel={() => setModal("history")}
+        />
+      )}
+      {modal === "instructions" && (
+        <InstructionsDialog
+          initial={settings.customInstructions}
+          onSave={(customInstructions) => {
+            updateSettings({ customInstructions });
+            setModal("none");
+            setSnackbar(customInstructions ? "追加の指示を保存しました" : "追加の指示を空にしました");
+          }}
+          onCancel={() => setModal("none")}
         />
       )}
       {modal === "ai" && (

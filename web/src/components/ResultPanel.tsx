@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { countIllegible, renderMarkdown } from "../markdown";
-import { CloseIcon, CopyIcon, DownloadIcon, RefreshIcon } from "./icons";
+import { CloseIcon, CopyIcon, DownloadIcon, RefreshIcon, ShareIcon } from "./icons";
 
 export type ConvertState =
   | { status: "loading"; templateName: string }
@@ -23,11 +23,13 @@ interface Props {
   onEdit: (markdown: string) => void;
   onCopy: (markdown: string) => void;
   onDownload: (markdown: string) => void;
+  /** 共有シート（AirDrop など）で送る。対応していない環境では undefined */
+  onShare?: (markdown: string) => void;
 }
 
 type Tab = "preview" | "text";
 
-export function ResultPanel({ state, onClose, onCancel, onRetry, onEdit, onCopy, onDownload }: Props) {
+export function ResultPanel({ state, onClose, onCancel, onRetry, onEdit, onCopy, onDownload, onShare }: Props) {
   const [tab, setTab] = useState<Tab>("preview");
   const markdown = state.status === "done" ? state.markdown : "";
   const html = useMemo(() => (markdown ? renderMarkdown(markdown) : ""), [markdown]);
@@ -108,6 +110,12 @@ export function ResultPanel({ state, onClose, onCancel, onRetry, onEdit, onCopy,
               再変換
             </button>
             <div className="spacer" />
+            {onShare && (
+              <button className="btn btn-tonal" onClick={() => onShare(markdown)} aria-label="ほかの端末やアプリに送る">
+                <ShareIcon />
+                送る
+              </button>
+            )}
             <button className="btn btn-tonal" onClick={() => onDownload(markdown)}>
               <DownloadIcon />
               .md
