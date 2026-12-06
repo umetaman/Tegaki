@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
 
 /** ブラウザから直接呼ぶ生成 AI の API（API キーを送ってよい先はここだけ） */
 const AI_ENDPOINTS = [
@@ -47,7 +48,41 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, "..", "");
   const extra = (env.CSP_CONNECT_SRC ?? "").split(/\s+/).filter(Boolean);
   return {
-    plugins: [react(), csp(extra)],
+    plugins: [
+      react(),
+      csp(extra),
+      // PWA: ホーム画面に追加してアプリとして起動・オフラインでも開ける。
+      // Service Worker はこのサイトのファイルだけをキャッシュする（生成 AI の API への通信には関わらない）
+      VitePWA({
+        registerType: "prompt",
+        injectRegister: false,
+        includeAssets: ["favicon.svg", "apple-touch-icon.png"],
+        manifest: {
+          name: "Tegaki",
+          short_name: "Tegaki",
+          description: "手書きのメモを生成 AI で Markdown の仕様書やプロンプトに変換するアプリ",
+          lang: "ja",
+          start_url: "./",
+          scope: "./",
+          display: "standalone",
+          orientation: "any",
+          background_color: "#f5f5f7",
+          theme_color: "#f5f5f7",
+          icons: [
+            { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+            { src: "icon-512.png", sizes: "512x512", type: "image/png" },
+            { src: "icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+          ],
+        },
+        workbox: {
+          globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+          // 大きいアイコンはインストール時に OS が取りに来るだけなので、オフライン用には持たない
+          globIgnores: ["icon-512.png", "icon-maskable-512.png"],
+          navigateFallback: "index.html",
+          cleanupOutdatedCaches: true,
+        },
+      }),
+    ],
     // 静的サイトとしてどこに置いても動くよう、相対パスで出力する
     base: "./",
     server: {

@@ -17,7 +17,9 @@
 - Markdown 表示: `marked` + `DOMPurify`（AI の出力は必ずサニタイズしてから HTML にする）
 - デザイン: Apple の Liquid Glass を参考にした自前の CSS（`web/src/index.css`）。トークン名は M3 由来の `--md-*` のまま値を iOS 配色にし、ガラスは `--glass-*`（`backdrop-filter`）。浮いている部品の見た目はファイル末尾の「Liquid Glass」節でまとめて上書きしている。UI ライブラリは使わない
   - サイドバー・結果パネルもキャンバスの上に浮かぶカード（`position: absolute`）。重なりを避けるため `.app.sidebar-open` / `.app.with-panel` でツールバー等をずらす
-- PWA: `vite-plugin-pwa`（Phase 4 で導入）
+- PWA: `vite-plugin-pwa`（`web/vite.config.ts`。manifest・Workbox の Service Worker でサイトのファイルを precache し、オフラインでも起動。API への通信はキャッシュしない）
+  - 更新は `registerType: "prompt"`。`components/UpdatePrompt.tsx` が「新しいバージョンがあります」を出し、押したときだけ切り替える（書いている途中に再読み込みしないため）
+  - アイコンは `web/public/`（元は `icon.svg`、角丸は `favicon.svg`）。PNG（180 / 192 / 512 / maskable）は SVG から書き出したもの。デザインを変えたら作り直す
 - パッケージマネージャー: npm
 
 ## ディレクトリ構成（目標）

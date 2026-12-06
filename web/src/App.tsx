@@ -20,6 +20,7 @@ import { deleteAllKeys } from "./ai/keyStore";
 import { deleteDatabase } from "./storage/db";
 import { SETTINGS_KEY } from "./state/settings";
 import { Snackbar } from "./components/Snackbar";
+import { UpdatePrompt } from "./components/UpdatePrompt";
 import { Toolbar } from "./components/Toolbar";
 import { canvasReducer, initialCanvasState } from "./state/canvasHistory";
 import { useProjects, type Project } from "./state/projects";
@@ -426,6 +427,7 @@ export default function App() {
           />
         )}
         {snackbar && <Snackbar message={snackbar} onDone={hideSnackbar} />}
+        <UpdatePrompt />
       </div>
       </div>
 

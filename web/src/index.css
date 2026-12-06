@@ -1964,3 +1964,24 @@ body {
     backdrop-filter: none;
   }
 }
+
+/* ---- 新しいバージョンのお知らせ */
+.snackbar.update-bar {
+  gap: 4px;
+  padding: 6px 6px 6px 20px;
+  z-index: 20;
+}
+
+.update-bar span {
+  margin-right: 8px;
+  white-space: nowrap;
+}
+
+.update-bar .btn {
+  min-height: 40px;
+  padding: 0 16px;
+}
+
+.update-bar .btn-text {
+  color: #fff;
+}
