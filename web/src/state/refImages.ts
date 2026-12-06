@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Stroke } from "../canvas/types";
-import { get, getAll, put, remove, STORE_REF_IMAGES } from "../storage/db";
+import { clearStore, get, getAll, put, remove, STORE_REF_IMAGES } from "../storage/db";
 
 /** IndexedDB に保存する参考画像 */
 interface RefImageRecord {
@@ -179,5 +179,16 @@ export function useRefImages() {
     if (rec) await put(STORE_REF_IMAGES, { ...rec, strokes });
   }, []);
 
-  return { images, error, addFiles, removeImage, updateStrokes };
+  /** 参考画像をすべて削除する（書き込みも含む） */
+  const clearAll = useCallback(async () => {
+    await clearStore(STORE_REF_IMAGES);
+    setImages((prev) => {
+      for (const img of prev) URL.revokeObjectURL(img.thumbUrl);
+      for (const url of fullUrls.values()) URL.revokeObjectURL(url);
+      fullUrls.clear();
+      return [];
+    });
+  }, []);
+
+  return { images, error, addFiles, removeImage, updateStrokes, clearAll };
 }

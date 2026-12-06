@@ -23,7 +23,15 @@ export function openDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_SECRETS, { keyPath: "id" });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // 別のタブが DB を削除・更新しようとしたら、この接続を閉じて邪魔しない（次の操作で開き直す）
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => {
       dbPromise = null;
       reject(req.error ?? new Error("IndexedDB を開けませんでした"));
@@ -52,6 +60,30 @@ export async function get<T>(store: string, key: string): Promise<T | undefined>
 export async function put<T>(store: string, value: T): Promise<void> {
   const db = await openDb();
   await promisify(db.transaction(store, "readwrite").objectStore(store).put(value));
+}
+
+export async function clearStore(store: string): Promise<void> {
+  const db = await openDb();
+  await promisify(db.transaction(store, "readwrite").objectStore(store).clear());
+}
+
+/** データベースごと削除する（「すべてのデータを消去」用）。開いている接続は先に閉じる */
+export async function deleteDatabase(): Promise<void> {
+  if (dbPromise) {
+    try {
+      (await dbPromise).close();
+    } catch {
+      // 開けていなかった場合は何もしない
+    }
+    dbPromise = null;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(DB_NAME);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error ?? new Error("データベースを削除できませんでした"));
+    // 別のタブで開いているときは、閉じられるまで待たずに進める（次に開いたときに消える）
+    req.onblocked = () => resolve();
+  });
 }
 
 export async function remove(store: string, key: string): Promise<void> {

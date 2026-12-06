@@ -1,4 +1,5 @@
 import type { Background, GridSize, PressureCurve, Smoothing } from "../canvas/types";
+import { useEffect, useState } from "react";
 import type { Settings } from "../state/settings";
 import { Dialog } from "./Dialog";
 import { CheckIcon } from "./icons";
@@ -8,7 +9,12 @@ interface Props {
   onChange: (patch: Partial<Settings>) => void;
   onClose: () => void;
   onOpenAi: () => void;
+  refImageCount: number;
+  onClearData: (kind: ClearKind) => void;
 }
+
+/** 消去できるデータの種類 */
+export type ClearKind = "refImages" | "apiKeys" | "settings" | "all";
 
 export interface Option<T extends string> {
   id: T;
@@ -61,7 +67,8 @@ const SMOOTHING: Option<Smoothing>[] = [
   { id: "high", label: "強" },
 ];
 
-export function SettingsDialog({ settings, onChange, onClose, onOpenAi }: Props) {
+export function SettingsDialog({ settings, onChange, onClose, onOpenAi, refImageCount, onClearData }: Props) {
+  const usage = useStorageUsage();
   return (
     <Dialog title="設定" onClose={onClose} footer={<button className="btn btn-text" onClick={onClose}>閉じる</button>}>
       <section className="setting-row">
@@ -109,6 +116,46 @@ export function SettingsDialog({ settings, onChange, onClose, onOpenAi }: Props)
         <Segmented options={GRID_OPTIONS} value={settings.gridSize} onChange={(gridSize) => onChange({ gridSize })} />
         {settings.background === "plain" && <p className="setting-help">背景を「方眼」か「ドット」にすると表示されます。</p>}
       </section>
+      <section className="setting-row">
+        <div className="setting-label">保存されているデータ</div>
+        <p className="setting-help">
+          この端末のブラウザの中にだけ保存されています{usage ? `（使用量: 約 ${usage}）` : ""}。消去したデータは元に戻せません。
+        </p>
+        <div className="data-actions">
+          <button className="btn btn-outlined" onClick={() => onClearData("refImages")} disabled={refImageCount === 0}>
+            参考画像をすべて削除{refImageCount > 0 ? `（${refImageCount} 枚）` : ""}
+          </button>
+          <button className="btn btn-outlined" onClick={() => onClearData("apiKeys")}>
+            API キーをすべて削除
+          </button>
+          <button className="btn btn-outlined" onClick={() => onClearData("settings")}>
+            設定を初期状態に戻す
+          </button>
+          <button className="btn btn-filled btn-danger-filled" onClick={() => onClearData("all")}>
+            すべてのデータを消去
+          </button>
+        </div>
+      </section>
     </Dialog>
   );
+}
+
+/** ブラウザが報告する、このサイトの保存領域の使用量（分からなければ null） */
+function useStorageUsage(): string | null {
+  const [usage, setUsage] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    navigator.storage
+      ?.estimate?.()
+      .then((e) => {
+        if (cancelled || typeof e.usage !== "number") return;
+        const mb = e.usage / (1024 * 1024);
+        setUsage(mb < 0.1 ? "0.1 MB 未満" : `${mb.toFixed(mb < 10 ? 1 : 0)} MB`);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return usage;
 }

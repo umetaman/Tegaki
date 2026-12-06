@@ -19,7 +19,8 @@ export interface Settings {
   ai: AiConfig;
 }
 
-const KEY = "tegaki.settings.v1";
+export const SETTINGS_KEY = "tegaki.settings.v1";
+const KEY = SETTINGS_KEY;
 
 const DEFAULTS: Settings = {
   fingerDraws: false,
@@ -62,5 +63,14 @@ export function useSettings() {
       return next;
     });
   }, []);
-  return [settings, update] as const;
+  /** 設定を初期状態に戻す（生成 AI の設定も含む。API キーは別管理なので残る） */
+  const reset = useCallback(() => {
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      // 消せなくても画面上は初期状態にする
+    }
+    setSettings(DEFAULTS);
+  }, []);
+  return [settings, update, reset] as const;
 }

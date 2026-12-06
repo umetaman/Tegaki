@@ -13,7 +13,10 @@ import { RefSidebar } from "./components/RefSidebar";
 import { RefViewer } from "./components/RefViewer";
 import { ResultPanel, type ConvertState } from "./components/ResultPanel";
 import { AiSettingsDialog } from "./components/AiSettingsDialog";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { SettingsDialog, type ClearKind } from "./components/SettingsDialog";
+import { deleteAllKeys } from "./ai/keyStore";
+import { deleteDatabase } from "./storage/db";
+import { SETTINGS_KEY } from "./state/settings";
 import { Snackbar } from "./components/Snackbar";
 import { Toolbar } from "./components/Toolbar";
 import { initPagesState, pagesReducer } from "./state/pages";
@@ -21,7 +24,31 @@ import { useRefImages } from "./state/refImages";
 import { useSettings } from "./state/settings";
 import { DEFAULT_SYMBOL_RULES } from "./state/symbolRules";
 
-type Modal = "none" | "clear" | "pages" | "settings" | "ai" | "deleteRef";
+type Modal = "none" | "clear" | "pages" | "settings" | "ai" | "deleteRef" | { clearData: ClearKind };
+
+const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: string }> = {
+  refImages: {
+    title: "参考画像をすべて削除しますか？",
+    message: "保存したすべての参考画像と、画像への書き込みを削除します。この操作は元に戻せません。",
+    confirm: "削除",
+  },
+  apiKeys: {
+    title: "API キーをすべて削除しますか？",
+    message: "この端末に保存した、すべての生成 AI の API キーとパスフレーズの設定を削除します。変換するには入力し直す必要があります。",
+    confirm: "削除",
+  },
+  settings: {
+    title: "設定を初期状態に戻しますか？",
+    message: "ペン・背景・生成 AI のモデルなどの設定を初期状態に戻します。参考画像と API キーは残ります。",
+    confirm: "初期状態に戻す",
+  },
+  all: {
+    title: "すべてのデータを消去しますか？",
+    message:
+      "参考画像（書き込みを含む）、API キー、設定をすべて消去し、アプリを開き直します。今書いているページと変換結果も消えます。この操作は元に戻せません。",
+    confirm: "すべて消去",
+  },
+};
 
 /** 変換テンプレート（prompts/templates/ をビルド時に取り込んだもの） */
 const TEMPLATES = listTemplates();
@@ -35,7 +62,7 @@ interface PageResult {
 }
 
 export default function App() {
-  const [settings, updateSettings] = useSettings();
+  const [settings, updateSettings, resetSettings] = useSettings();
   const [state, dispatch] = useReducer(pagesReducer, undefined, initPagesState);
   const [modal, setModal] = useState<Modal>("none");
   const templates = TEMPLATES;
@@ -108,6 +135,31 @@ export default function App() {
       setPageResult(pageId, { image, templateId, state: { status: "error", templateName: name, message } });
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
+    }
+  };
+
+  const clearData = async (kind: ClearKind) => {
+    try {
+      if (kind === "refImages") {
+        setViewerId(null);
+        await refImages.clearAll();
+        setSnackbar("参考画像をすべて削除しました");
+      } else if (kind === "apiKeys") {
+        await deleteAllKeys();
+        setSnackbar("API キーをすべて削除しました");
+      } else if (kind === "settings") {
+        resetSettings();
+        setSnackbar("設定を初期状態に戻しました");
+      } else {
+        abortRef.current?.abort();
+        await deleteAllKeys();
+        await deleteDatabase();
+        localStorage.removeItem(SETTINGS_KEY);
+        // メモリ上のページや変換結果も含めて、まっさらな状態で開き直す
+        location.reload();
+      }
+    } catch {
+      setSnackbar("データを消去できませんでした");
     }
   };
 
@@ -287,6 +339,21 @@ export default function App() {
           onChange={updateSettings}
           onClose={() => setModal("none")}
           onOpenAi={() => setModal("ai")}
+          refImageCount={refImages.images.length}
+          onClearData={(kind) => setModal({ clearData: kind })}
+        />
+      )}
+      {typeof modal === "object" && (
+        <ConfirmDialog
+          title={CLEAR_TEXT[modal.clearData].title}
+          message={CLEAR_TEXT[modal.clearData].message}
+          confirmLabel={CLEAR_TEXT[modal.clearData].confirm}
+          onConfirm={() => {
+            const kind = modal.clearData;
+            setModal("none");
+            void clearData(kind);
+          }}
+          onCancel={() => setModal("settings")}
         />
       )}
       {modal === "ai" && (

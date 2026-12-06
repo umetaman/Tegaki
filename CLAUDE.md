@@ -62,6 +62,7 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
   - プロンプトは `ai/prompts.ts` が `import.meta.glob` で `prompts/` をビルド時に取り込む
   - 新しい生成 AI を足すときは `ai/providers.ts` に generate/testConnection の分岐を足し、`ai/types.ts` の `ProviderId` に追加。CSP の `connect-src`（`web/vite.config.ts`）にも接続先を足す
 - API キー: `ai/keyStore.ts`。保存方法は device（取り出し不可の AES-GCM 鍵で暗号化して IndexedDB `secrets`）／passphrase（PBKDF2 60 万回）／session（メモリのみ）。Web Crypto は安全な接続（https・localhost）でしか使えないので、LAN の http では session のみ
+- データの消去は設定画面から（`App.tsx` の `clearData`）。全消去は `deleteDatabase()` で IndexedDB ごと消してから再読み込み。`openDb` は `onversionchange` で接続を閉じる（別タブの削除・更新を妨げないため）
 - 本番ビルドには CSP（`web/vite.config.ts` の `csp()`）が入る。`script-src 'self'`、`connect-src` は生成 AI の API と localhost のみ
 - 設定（ツール・ペン種別・色・太さ・筆圧の感度・手ぶれ補正・指で描く・背景・サイドバー開閉）は localStorage（`tegaki.settings.v1`）
 

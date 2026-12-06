@@ -1294,3 +1294,21 @@ mark.illegible {
 .key-tips li + li {
   margin-top: 4px;
 }
+
+/* ---------- データの管理 ---------- */
+.data-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.data-actions .btn {
+  min-height: 44px;
+}
+
+.btn-danger-filled {
+  background: var(--md-error);
+  color: var(--md-on-error, #fff);
+}
