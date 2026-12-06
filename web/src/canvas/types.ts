@@ -68,8 +68,9 @@ export interface PenSpec {
 
 export const PEN_SPECS: Record<PenType, PenSpec> = {
   ballpoint: { width: { thin: 2.8, thick: 5.6 }, minRatio: 0.72, taperStart: 0, taperEnd: 0, taperMin: 1 },
-  // 万年筆: 強弱は 0.42〜1 倍に収め、入り・抜きはごく短く（筆跡が平たく潰れないように）
-  pressure: { width: { thin: 3.6, thick: 6.4 }, minRatio: 0.42, taperStart: 3, taperEnd: 5, taperMin: 0.6 },
+  // 万年筆: 筆圧で 0.2〜1 倍まで強弱が付く。入りは少しだけ細く、止めた終わりは丸く残す。
+  // 払った終わりを尖らせるのは、ペンを離す速さから筆圧を落とす処理（engine の commitDrawing）で行う
+  pressure: { width: { thin: 4.4, thick: 7.6 }, minRatio: 0.2, taperStart: 3, taperEnd: 2, taperMin: 0.65 },
   marker: { width: { thin: 14, thick: 26 }, minRatio: 1, taperStart: 0, taperEnd: 0, taperMin: 1 },
 };
 

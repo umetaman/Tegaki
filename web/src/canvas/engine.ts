@@ -46,6 +46,10 @@ const HANDLE_RADIUS = 9; // 画面上の px（見た目）
 const HANDLE_HIT = 26; // 画面上の px（当たり判定）
 /** 筆圧のない入力（マウス・指）で筆圧ペンを使うとき、この速さ（画面 px/ms）で最も細くなる */
 const SPEED_FOR_THINNEST = 2.2;
+/** これより速く（画面上の px/ms）離したら「払い」として終わりを尖らせる */
+const FLICK_SPEED = 0.5;
+/** 離す直前の速さを測る時間 [ms] */
+const FLICK_WINDOW = 50;
 const SELECT_COLOR = "#415f91";
 
 interface View {
@@ -68,6 +72,8 @@ interface DrawingState {
   lastTime: number;
   lastScreen: { x: number; y: number };
   simulatedPressure: number;
+  /** 直近のペン先の画面上の位置と時刻（離す直前の速さを測るため） */
+  trail: { x: number; y: number; t: number }[];
 }
 
 /** x' = x * s + tx, y' = y * s + ty */
@@ -680,6 +686,7 @@ export class CanvasEngine {
       lastTime: e.timeStamp,
       lastScreen: this.screenPos(e),
       simulatedPressure: startPressure,
+      trail: [{ ...this.screenPos(e), t: e.timeStamp }],
     };
     this.renderLive(); // タップした瞬間に点を表示
   }
@@ -710,6 +717,7 @@ export class CanvasEngine {
       const p = this.pressureFor(d, ce);
       d.lastTime = ce.timeStamp;
       d.rawTip = { ...pos, p };
+      d.trail.push({ ...this.screenPos(ce), t: ce.timeStamp });
       // 手ぶれ補正: 新しい点を直前の点に少し寄せる
       const last = pts[pts.length - 1];
       const k = 1 - d.streamline;
@@ -720,10 +728,22 @@ export class CanvasEngine {
       }
       pts.push(sm);
     }
+    while (d.trail.length > 2 && d.trail[0].t < d.lastTime - FLICK_WINDOW * 2) d.trail.shift();
     // ペン先の先読み（対応ブラウザのみ）で、描画の遅れを小さく見せる
     const predicted = e.getPredictedEvents?.() ?? [];
     d.predicted = predicted.slice(0, 2).map((pe) => ({ ...this.canvasPos(pe), p: d.rawTip.p }));
     this.requestLive();
+  }
+
+  /** 離す直前（FLICK_WINDOW ms）のペン先の速さ（画面上の px/ms） */
+  private flickSpeed(d: DrawingState): number {
+    const tr = d.trail;
+    const end = tr[tr.length - 1];
+    let len = 0;
+    let i = tr.length - 1;
+    for (; i > 0 && end.t - tr[i - 1].t <= FLICK_WINDOW; i--) len += Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y);
+    const dt = end.t - tr[i].t;
+    return dt > 4 ? len / dt : 0;
   }
 
   private commitDrawing(up?: PointerEvent) {
@@ -734,10 +754,23 @@ export class CanvasEngine {
     if (up && up.type === "pointerup") {
       for (const ce of coalesced(up)) d.rawTip = { ...this.canvasPos(ce), p: d.rawTip.p };
     }
-    // Apple Pencil は離す直前に筆圧が急に抜けるため、末尾が細く消えて「伸びきらない」ように見える。
-    // 末尾の数 px だけ、直前の筆圧の 8 割より細くならないようにする
     const pts = stroke.points;
-    if (d.pointerType === "pen" && pts.length > 2) {
+    const flick = d.pointerType === "pen" && stroke.pen === "pressure" && pts.length > 2 ? this.flickSpeed(d) : 0;
+    if (flick > FLICK_SPEED) {
+      // 払い: 速く離したときは、末尾に向かって筆圧を落として先を尖らせる（速いほど長く）
+      const last = pts[pts.length - 1];
+      if (Math.hypot(d.rawTip.x - last.x, d.rawTip.y - last.y) > 0.5 / this.view.s) pts.push(d.rawTip);
+      const taperLen = clamp(flick * 22, 10, 40) / this.view.s;
+      let dist = 0;
+      for (let i = pts.length - 1; i > 0 && dist < taperLen; i--) {
+        const k = Math.pow(dist / taperLen, 0.7);
+        pts[i] = { ...pts[i], p: pts[i].p * k };
+        dist += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      }
+      d.rawTip = pts[pts.length - 1];
+    } else if (d.pointerType === "pen" && pts.length > 2) {
+      // Apple Pencil は離す直前に筆圧が急に抜けるため、末尾が細く消えて「伸びきらない」ように見える。
+      // 止めて離したときは、末尾の数 px だけ直前の筆圧の 8 割より細くならないようにする
       let peak = 0;
       for (let i = Math.max(0, pts.length - 40); i < pts.length; i++) peak = Math.max(peak, pts[i].p);
       const floor = peak * 0.8;

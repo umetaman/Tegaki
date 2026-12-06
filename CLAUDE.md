@@ -58,6 +58,7 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
   - 輪郭が折り返す所（急な角・太さに比べてきつい曲がり）で多角形を分ける。どの多角形も同じ向きに回るので nonzero で抜けない
   - 以前の「サンプルごとの円 + 台形」より、パス作成が約 7 倍、塗りが約 2.5〜6 倍速い
   - ペン種別（`ballpoint` / `pressure`）の太さ・入り抜きは `PEN_SPECS`（`types.ts`）。筆圧カーブと手ぶれ補正は設定から
+  - 万年筆（`pressure`）は筆圧で 0.2〜1 倍の強弱。ペンを離す直前 50ms の速さが 0.5px/ms を超えたら「払い」として末尾の筆圧を落として尖らせ、遅ければ末尾の筆圧を保って丸く止める（`commitDrawing` / `flickSpeed`）
   - `Stroke.w` は拡大中に書いた線の太さ倍率（`1 / s`）
   - 曲線は centripetal Catmull-Rom（点の間隔が不揃いでも角が出ない）。太さは前後のサンプルで平均して筆圧の揺れをならす
   - 蛍光マーカー（`pen: "marker"`、色は `MarkerColor`）は `multiply` で塗る。書いている途中は live 層に `mix-blend-mode: multiply` を付ける
