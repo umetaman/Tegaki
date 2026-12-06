@@ -31,7 +31,7 @@ tegaki-spec/
 npm workspaces 構成（`web/`, `server/`）。ルートで実行する。
 
 - `npm install` — 依存関係のインストール
-- `npm run dev` — web（Vite, :5173, `--host` で LAN 公開）と server（Hono, :8787）を同時に起動。`/api` は Vite から server へプロキシ
+- `npm run dev` — web（Vite, :5173, `--host` で LAN 公開）と server（Hono, `API_PORT` 既定 8787）を同時に起動。`/api` は Vite から server へプロキシ
 - `npm run build` — 本番ビルド（web: `web/dist`, server: `server/dist`）
 - `npm run typecheck` / `npm run lint` — 型チェックとリント
 

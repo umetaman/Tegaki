@@ -14,7 +14,7 @@ app.get("/api/health", (c) =>
   }),
 );
 
-const port = Number(process.env.PORT ?? 8787);
+const port = Number(process.env.API_PORT ?? 8787);
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(`API サーバー起動: http://localhost:${info.port}`);
 });
