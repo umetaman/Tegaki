@@ -124,6 +124,7 @@ export class CanvasEngine {
   private touches = new Map<number, { x: number; y: number }>();
   private gesture: { cx: number; cy: number; dist: number; view: View } | null = null;
   private penDown = false;
+  private pendingSelect: Set<string> | null = null;
   private fitted = false;
   private redrawRequested = false;
   private liveRequested = false;
@@ -186,6 +187,12 @@ export class CanvasEngine {
       strokes[strokes.length - 1].id === this.lastCommittedId &&
       (prev.length === 0 || strokes[strokes.length - 2] === prev[prev.length - 1]);
     this.lastCommittedId = null;
+    const pending = this.pendingSelect;
+    if (pending && strokes.some((s) => pending.has(s.id))) {
+      this.pendingSelect = null;
+      this.setSelection(strokes.filter((s) => pending.has(s.id)));
+      return;
+    }
     if (this.selection) this.refreshSelection();
     if (!appendedOnlyMine) this.requestRedraw();
   }
@@ -200,6 +207,24 @@ export class CanvasEngine {
 
   clearSelection() {
     this.setSelection(null);
+  }
+
+  /** 選択中のストローク（移動・拡大縮小を反映したもの）。選択がなければ空 */
+  getSelection(): Stroke[] {
+    const sel = this.selection;
+    if (!sel) return [];
+    const { s, tx, ty } = sel.m;
+    return s === 1 && tx === 0 && ty === 0 ? sel.strokes : sel.strokes.map((st) => transformStroke(st, sel.m));
+  }
+
+  /** 画面の中心のキャンバス座標（貼り付け位置に使う） */
+  viewCenter() {
+    return this.toCanvas(this.viewW / 2, this.viewH / 2);
+  }
+
+  /** 次に setStrokes でこれらの id が届いたら選択する（貼り付けた直後に動かせるように） */
+  selectWhenAdded(ids: string[]) {
+    this.pendingSelect = new Set(ids);
   }
 
   /** 表示倍率を 100% に戻す（画面中央を基準に） */

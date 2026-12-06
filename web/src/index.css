@@ -1312,3 +1312,129 @@ mark.illegible {
   background: var(--md-error);
   color: var(--md-on-error, #fff);
 }
+
+/* 選択バーのボタン（アイコン + 小さなラベル。指で押せる高さを確保） */
+.selection-bar {
+  gap: 0;
+  padding: 4px 6px 4px 16px;
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+}
+
+.selection-count {
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.sel-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 56px;
+  height: 52px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--md-shape-md);
+  background: transparent;
+  color: var(--md-on-surface);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sel-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.sel-btn:active {
+  background: var(--md-secondary-container);
+}
+
+.sel-btn.danger {
+  color: var(--md-error);
+}
+
+.ref-viewer .sel-btn {
+  min-width: 44px;
+}
+
+/* ---------- サイドバーのタブと手書きメモ ---------- */
+.sidebar-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 12px 10px 0;
+  padding: 4px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-container-highest);
+}
+
+.sidebar-tabs button {
+  flex: 1;
+  min-height: 40px;
+  border: none;
+  border-radius: var(--md-shape-full);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.sidebar-tabs button.active {
+  background: var(--md-surface-container-lowest);
+  color: var(--md-on-surface);
+  box-shadow: var(--md-elev-1);
+}
+
+.sidebar-tabs + .ref-header {
+  min-height: 48px;
+  padding-top: 4px;
+}
+
+.ref-empty.static {
+  cursor: default;
+}
+
+.memo-item {
+  position: relative;
+}
+
+.memo-thumb {
+  display: block;
+  pointer-events: none;
+}
+
+.memo-delete {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  box-shadow: var(--md-elev-1);
+}
+
+/* 指で押しやすいよう、見た目より広く当たり判定をとる */
+.memo-delete::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.memo-delete svg {
+  width: 16px;
+  height: 16px;
+}
+
+.memo-hint {
+  margin: 0;
+  text-align: center;
+}

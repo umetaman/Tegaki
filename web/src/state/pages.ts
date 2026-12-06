@@ -15,6 +15,8 @@ export interface PagesState {
 
 export type PagesAction =
   | { type: "addStroke"; stroke: Stroke }
+  /** 貼り付け（まとめて1回の Undo で戻せる） */
+  | { type: "addStrokes"; strokes: Stroke[] }
   | { type: "erase"; ids: string[] }
   | { type: "replaceStrokes"; strokes: Stroke[] }
   | { type: "clear" }
@@ -56,6 +58,9 @@ export function pagesReducer(state: PagesState, action: PagesAction): PagesState
   switch (action.type) {
     case "addStroke":
       return updateCurrent(state, (e) => commit(e, [...e.page.strokes, action.stroke]));
+    case "addStrokes":
+      if (action.strokes.length === 0) return state;
+      return updateCurrent(state, (e) => commit(e, [...e.page.strokes, ...action.strokes]));
     case "erase": {
       const ids = new Set(action.ids);
       return updateCurrent(state, (e) => {

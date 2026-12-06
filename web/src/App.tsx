@@ -3,7 +3,9 @@ import { convertImage } from "./ai/convert";
 import { AiError } from "./ai/errors";
 import { listTemplates } from "./ai/prompts";
 import { exportStrokesToPng } from "./canvas/export";
-import { HandwritingCanvas } from "./canvas/HandwritingCanvas";
+import { HandwritingCanvas, type CanvasApi, type SelectionCommand } from "./canvas/HandwritingCanvas";
+import { placeSnippet, toSnippet, type StrokeSnippet } from "./canvas/clipboard";
+import { useSnippets, type Snippet } from "./state/snippets";
 import { GRID_SIZES, type Stroke } from "./canvas/types";
 import { copyText, downloadMarkdown, fileBaseName } from "./clipboard";
 import { ConvertFab } from "./components/ConvertFab";
@@ -24,9 +26,22 @@ import { useRefImages } from "./state/refImages";
 import { useSettings } from "./state/settings";
 import { DEFAULT_SYMBOL_RULES } from "./state/symbolRules";
 
-type Modal = "none" | "clear" | "pages" | "settings" | "ai" | "deleteRef" | { clearData: ClearKind };
+type Modal =
+  | "none"
+  | "clear"
+  | "pages"
+  | "settings"
+  | "ai"
+  | "deleteRef"
+  | { clearData: ClearKind }
+  | { deleteSnippet: Snippet };
 
 const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: string }> = {
+  snippets: {
+    title: "手書きメモをすべて削除しますか？",
+    message: "サイドバーにストックした、すべての手書きメモを削除します。キャンバスに貼り付けた分は残ります。この操作は元に戻せません。",
+    confirm: "削除",
+  },
   refImages: {
     title: "参考画像をすべて削除しますか？",
     message: "保存したすべての参考画像と、画像への書き込みを削除します。この操作は元に戻せません。",
@@ -45,7 +60,7 @@ const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: s
   all: {
     title: "すべてのデータを消去しますか？",
     message:
-      "参考画像（書き込みを含む）、API キー、設定をすべて消去し、アプリを開き直します。今書いているページと変換結果も消えます。この操作は元に戻せません。",
+      "参考画像（書き込みを含む）、手書きメモ、API キー、設定をすべて消去し、アプリを開き直します。今書いているページと変換結果も消えます。この操作は元に戻せません。",
     confirm: "すべて消去",
   },
 };
@@ -71,6 +86,10 @@ export default function App() {
   const [snackbar, setSnackbar] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const refImages = useRefImages();
+  const memo = useSnippets();
+  const canvasApi = useRef<CanvasApi>(null);
+  /** アプリ内のクリップボード（コピー・切り取りしたストローク） */
+  const [clipboard, setClipboard] = useState<StrokeSnippet | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const viewerImage = refImages.images.find((i) => i.id === viewerId) ?? null;
 
@@ -89,6 +108,57 @@ export default function App() {
   const onStrokeEnd = useCallback((stroke: Stroke) => dispatch({ type: "addStroke", stroke }), []);
   const onErase = useCallback((ids: string[]) => dispatch({ type: "erase", ids }), []);
   const onTransform = useCallback((strokes: Stroke[]) => dispatch({ type: "replaceStrokes", strokes }), []);
+
+  /** ストロークのかたまりを貼り付け、すぐ動かせるよう選択状態にする（投げ縄ツールに切り替える） */
+  const pasteSnippet = useCallback(
+    (snippet: StrokeSnippet, at?: { x: number; y: number }) => {
+      const api = canvasApi.current;
+      if (!api) return;
+      const center = at ?? api.viewCenter();
+      const placed = placeSnippet(snippet, center.x, center.y);
+      api.selectWhenAdded(placed.map((s) => s.id));
+      dispatch({ type: "addStrokes", strokes: placed });
+      updateSettings({ tool: "lasso" });
+    },
+    [updateSettings],
+  );
+
+  const onSelectionCommand = (command: SelectionCommand, strokes: Stroke[]) => {
+    const snippet = toSnippet(strokes);
+    if (!snippet) return;
+    if (command === "copy" || command === "cut") {
+      setClipboard(snippet);
+      setSnackbar(command === "copy" ? `${strokes.length} 本をコピーしました` : `${strokes.length} 本を切り取りました`);
+    } else if (command === "duplicate") {
+      // 元のすぐ右下に置く
+      pasteSnippet(snippet, { x: snippet.x + snippet.width / 2 + 24, y: snippet.y + snippet.height / 2 + 24 });
+    } else {
+      memo
+        .addSnippet(snippet)
+        .then(() => {
+          setSnackbar("メモとしてストックしました");
+          updateSettings({ refSidebarOpen: true, sidebarTab: "memos" });
+        })
+        .catch(() => setSnackbar("ストックできませんでした"));
+    }
+  };
+
+  const onPaste = useCallback(() => {
+    if (clipboard) pasteSnippet(clipboard);
+  }, [clipboard, pasteSnippet]);
+
+  // PC: Ctrl/⌘ + V で貼り付け（入力欄で編集中は通常の貼り付けにする）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key !== "v") return;
+      if ((e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
+      if (!clipboard || modal !== "none") return;
+      e.preventDefault();
+      onPaste();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [clipboard, modal, onPaste]);
 
   const onAddRefFiles = async (files: File[]) => {
     const { added, failed } = await refImages.addFiles(files);
@@ -140,7 +210,10 @@ export default function App() {
 
   const clearData = async (kind: ClearKind) => {
     try {
-      if (kind === "refImages") {
+      if (kind === "snippets") {
+        await memo.clearSnippets();
+        setSnackbar("手書きメモをすべて削除しました");
+      } else if (kind === "refImages") {
         setViewerId(null);
         await refImages.clearAll();
         setSnackbar("参考画像をすべて削除しました");
@@ -204,6 +277,11 @@ export default function App() {
           activeId={viewerId}
           onAddFiles={(files) => void onAddRefFiles(files)}
           onOpen={setViewerId}
+          tab={settings.sidebarTab}
+          onTabChange={(sidebarTab) => updateSettings({ sidebarTab })}
+          snippets={memo.snippets}
+          onPasteSnippet={(sn) => pasteSnippet(sn)}
+          onDeleteSnippet={(sn) => setModal({ deleteSnippet: sn })}
         />
       )}
       <div className="workspace">
@@ -222,6 +300,8 @@ export default function App() {
           onStrokeEnd={onStrokeEnd}
           onErase={onErase}
           onTransform={onTransform}
+          apiRef={canvasApi}
+          onSelectionCommand={onSelectionCommand}
         />
         <Toolbar
           tool={settings.tool}
@@ -245,6 +325,8 @@ export default function App() {
           onUndo={() => dispatch({ type: "undo" })}
           onRedo={() => dispatch({ type: "redo" })}
           onClear={() => current.page.strokes.length > 0 && setModal("clear")}
+          canPaste={clipboard !== null}
+          onPaste={onPaste}
           onOpenPages={() => setModal("pages")}
           onOpenSettings={() => setModal("settings")}
           onToggleResult={() => setPanelOpen((v) => !v)}
@@ -340,10 +422,24 @@ export default function App() {
           onClose={() => setModal("none")}
           onOpenAi={() => setModal("ai")}
           refImageCount={refImages.images.length}
+          snippetCount={memo.snippets.length}
           onClearData={(kind) => setModal({ clearData: kind })}
         />
       )}
-      {typeof modal === "object" && (
+      {typeof modal === "object" && "deleteSnippet" in modal && (
+        <ConfirmDialog
+          title="メモを削除しますか？"
+          message={`ストックした「${modal.deleteSnippet.name}」を削除します。この操作は元に戻せません（キャンバスに貼り付けた分は残ります）。`}
+          confirmLabel="削除"
+          onConfirm={() => {
+            const id = modal.deleteSnippet.id;
+            setModal("none");
+            memo.removeSnippet(id).catch(() => setSnackbar("削除できませんでした"));
+          }}
+          onCancel={() => setModal("none")}
+        />
+      )}
+      {typeof modal === "object" && "clearData" in modal && (
         <ConfirmDialog
           title={CLEAR_TEXT[modal.clearData].title}
           message={CLEAR_TEXT[modal.clearData].message}

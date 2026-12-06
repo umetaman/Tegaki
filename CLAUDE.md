@@ -55,6 +55,7 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
   - `Stroke.w` は拡大中に書いた線の太さ倍率（`1 / s`）
   - 曲線は centripetal Catmull-Rom（点の間隔が不揃いでも角が出ない）。太さは前後のサンプルで平均して筆圧の揺れをならす
   - 蛍光マーカー（`pen: "marker"`、色は `MarkerColor`）は `multiply` で塗る。書いている途中は live 層に `mix-blend-mode: multiply` を付ける
+- コピー・貼り付け: `canvas/clipboard.ts` の `toSnippet`（左上を原点にそろえる）／`placeSnippet`（新しい id で配置）。貼り付けは reducer `addStrokes` → `CanvasApi.selectWhenAdded` で選択状態にする。手書きメモのストックは `state/snippets.ts`（IndexedDB `snippets`、DB v3）
 - 参考画像への書き込みは `RefViewer` が `HandwritingCanvas` を `underlay`（下敷き画像）付きで再利用する。`readOnly` のときはペン・マウスでも移動だけ
 - 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki" v2、ストア `refImages` と `secrets`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
 - ページと Undo/Redo は `web/src/state/pages.ts` の reducer（メモリ上のみ。IndexedDB 保存は Phase 3）

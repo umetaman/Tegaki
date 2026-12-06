@@ -75,6 +75,21 @@ export const DeleteIcon = () => (
 export const EditIcon = () => (
   <Icon><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></Icon>
 );
+export const CutIcon = () => (
+  <Icon><circle cx="6" cy="18" r="3" /><circle cx="18" cy="18" r="3" /><path d="M8.1 16.1 16 4M15.9 16.1 8 4" /></Icon>
+);
+export const DuplicateIcon = () => (
+  <Icon><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M4 16V6a2 2 0 0 1 2-2h10" /><path d="M14 11v6M11 14h6" /></Icon>
+);
+export const StockIcon = () => (
+  <Icon><path d="M6 3h12v18l-6-4-6 4z" /><path d="M12 7v6M9 10h6" /></Icon>
+);
+export const PasteIcon = () => (
+  <Icon><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1" /><path d="M9 11h6M9 15h4" /></Icon>
+);
+export const HandwritingIcon = () => (
+  <Icon><path d="M3 17c3-6 5-9 6-8s-2 7 0 7 3-5 5-5 1 4 3 4 2-2 4-3" /><path d="M3 21h18" /></Icon>
+);
 export const FitIcon = () => (
   <Icon><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></Icon>
 );

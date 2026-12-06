@@ -10,11 +10,12 @@ interface Props {
   onClose: () => void;
   onOpenAi: () => void;
   refImageCount: number;
+  snippetCount: number;
   onClearData: (kind: ClearKind) => void;
 }
 
 /** 消去できるデータの種類 */
-export type ClearKind = "refImages" | "apiKeys" | "settings" | "all";
+export type ClearKind = "refImages" | "snippets" | "apiKeys" | "settings" | "all";
 
 export interface Option<T extends string> {
   id: T;
@@ -67,7 +68,7 @@ const SMOOTHING: Option<Smoothing>[] = [
   { id: "high", label: "強" },
 ];
 
-export function SettingsDialog({ settings, onChange, onClose, onOpenAi, refImageCount, onClearData }: Props) {
+export function SettingsDialog({ settings, onChange, onClose, onOpenAi, refImageCount, snippetCount, onClearData }: Props) {
   const usage = useStorageUsage();
   return (
     <Dialog title="設定" onClose={onClose} footer={<button className="btn btn-text" onClick={onClose}>閉じる</button>}>
@@ -124,6 +125,9 @@ export function SettingsDialog({ settings, onChange, onClose, onOpenAi, refImage
         <div className="data-actions">
           <button className="btn btn-outlined" onClick={() => onClearData("refImages")} disabled={refImageCount === 0}>
             参考画像をすべて削除{refImageCount > 0 ? `（${refImageCount} 枚）` : ""}
+          </button>
+          <button className="btn btn-outlined" onClick={() => onClearData("snippets")} disabled={snippetCount === 0}>
+            手書きメモをすべて削除{snippetCount > 0 ? `（${snippetCount} 件）` : ""}
           </button>
           <button className="btn btn-outlined" onClick={() => onClearData("apiKeys")}>
             API キーをすべて削除

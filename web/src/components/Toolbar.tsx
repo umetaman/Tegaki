@@ -8,6 +8,7 @@ import {
   ImagesIcon,
   LassoIcon,
   PagesIcon,
+  PasteIcon,
   RedoIcon,
   SettingsIcon,
   TrashIcon,
@@ -35,6 +36,8 @@ interface Props {
   onUndo: () => void;
   onRedo: () => void;
   onClear: () => void;
+  canPaste: boolean;
+  onPaste: () => void;
   onOpenPages: () => void;
   onOpenSettings: () => void;
   onToggleResult: () => void;
@@ -64,7 +67,7 @@ export function Toolbar(props: Props) {
         <button
           className={`tool-btn ${props.refSidebarOpen ? "active" : ""}`}
           onClick={props.onToggleRefSidebar}
-          aria-label="参考画像"
+          aria-label="ストック（参考画像・メモ）"
           aria-pressed={props.refSidebarOpen}
         >
           <ImagesIcon />
@@ -162,6 +165,9 @@ export function Toolbar(props: Props) {
         </button>
         <button className="tool-btn" onClick={props.onRedo} disabled={!props.canRedo} aria-label="やり直す">
           <RedoIcon />
+        </button>
+        <button className="tool-btn" onClick={props.onPaste} disabled={!props.canPaste} aria-label="貼り付け">
+          <PasteIcon />
         </button>
         <button className="tool-btn" onClick={props.onClear} aria-label="全消去">
           <TrashIcon />
