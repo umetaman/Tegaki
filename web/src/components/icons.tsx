@@ -105,3 +105,9 @@ export const ShareIcon = () => (
 export const InstructionsIcon = () => (
   <Icon><path d="M4 5h16" /><path d="M4 10h10" /><path d="M4 15h7" /><path d="m14 19 6-6 2 2-6 6h-2z" /></Icon>
 );
+export const CropIcon = () => (
+  <Icon><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M18 22V8a2 2 0 0 0-2-2H2" /></Icon>
+);
+export const PromptIcon = () => (
+  <Icon><path d="M4 4h16v12H8l-4 4z" /><path d="M8 9h8" /><path d="M8 12h5" /></Icon>
+);

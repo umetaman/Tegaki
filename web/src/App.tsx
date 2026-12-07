@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { convertImage } from "./ai/convert";
 import { AiError } from "./ai/errors";
-import { listTemplates } from "./ai/prompts";
+import { buildSystemPrompt, listTemplates } from "./ai/prompts";
 import { exportStrokesToPng } from "./canvas/export";
 import { HandwritingCanvas, type CanvasApi, type SelectionCommand } from "./canvas/HandwritingCanvas";
 import { placeSnippet, toSnippet, type StrokeSnippet } from "./canvas/clipboard";
 import { useSnippets, type Snippet } from "./state/snippets";
 import { GRID_SIZES, type Stroke } from "./canvas/types";
+import type { Bounds } from "./canvas/render";
 import { canShare, copyText, downloadMarkdown, fileBaseName, shareMarkdown } from "./clipboard";
 import { ConvertFab } from "./components/ConvertFab";
+import { PromptsDialog } from "./components/PromptsDialog";
 import { ConfirmDialog } from "./components/Dialog";
 import { ProjectListDialog, RenameDialog } from "./components/ProjectListDialog";
 import { HistoryDialog } from "./components/HistoryDialog";
@@ -37,6 +39,7 @@ type Modal =
   | "projects"
   | "history"
   | "instructions"
+  | "prompts"
   | { deleteHistory: HistoryEntry }
   | { renameProject: Project }
   | { deleteProject: Project }
@@ -80,8 +83,6 @@ const CLEAR_TEXT: Record<ClearKind, { title: string; message: string; confirm: s
   },
 };
 
-/** 変換テンプレート（prompts/templates/ をビルド時に取り込んだもの） */
-const TEMPLATES = listTemplates();
 
 /** プロジェクトごとの変換状態（メモリ上のみ） */
 interface ProjectResult {
@@ -107,7 +108,26 @@ export default function App() {
   } = useProjects();
   const [canvas, dispatch] = useReducer(canvasReducer, initialCanvasState);
   const [modal, setModal] = useState<Modal>("none");
-  const templates = TEMPLATES;
+  /** 変換テンプレート（prompts/templates/ をビルド時に取り込んだもの + ユーザーが作ったプロンプト） */
+  const templates = useMemo(() => listTemplates(settings.customPrompts), [settings.customPrompts]);
+  /** 変換する範囲（null なら全体）と、囲んでいる途中か。開いているプロジェクトのものだけ有効（切り替えたら解除） */
+  const [regionState, setRegionState] = useState<{ projectId: string; rect: Bounds | null; selecting: boolean } | null>(null);
+  const ownRegion = regionState && regionState.projectId === canvas.projectId ? regionState : null;
+  const region = ownRegion?.rect ?? null;
+  const regionMode = ownRegion?.selecting ?? false;
+  const setRegion = useCallback(
+    (rect: Bounds | null) => setRegionState(canvas.projectId ? { projectId: canvas.projectId, rect, selecting: false } : null),
+    [canvas.projectId],
+  );
+  const setRegionMode = useCallback(
+    (selecting: boolean) =>
+      setRegionState((prev) =>
+        canvas.projectId
+          ? { projectId: canvas.projectId, rect: prev?.projectId === canvas.projectId ? prev.rect : null, selecting }
+          : null,
+      ),
+    [canvas.projectId],
+  );
   const [results, setResults] = useState<Record<string, ProjectResult>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
@@ -187,6 +207,16 @@ export default function App() {
     }
   }, [templates, settings.templateId, updateSettings]);
 
+  const onRegion = useCallback((r: Bounds) => setRegion(r), [setRegion]);
+
+  // 範囲を囲んでいる途中は Esc でやめる
+  useEffect(() => {
+    if (!regionMode) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setRegionMode(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [regionMode, setRegionMode]);
+
   const onStrokeEnd = useCallback((stroke: Stroke) => dispatch({ type: "addStroke", stroke }), []);
   const onErase = useCallback((ids: string[]) => dispatch({ type: "erase", ids }), []);
   const onTransform = useCallback((strokes: Stroke[]) => dispatch({ type: "replaceStrokes", strokes }), []);
@@ -259,14 +289,19 @@ export default function App() {
     const controller = new AbortController();
     abortRef.current = controller;
     const name = templateName(templateId);
-    setPageResult(pageId, { image, templateId, state: { status: "loading", templateName: name } });
+    const prompt = buildSystemPrompt(templateId, settings.customPrompts, DEFAULT_SYMBOL_RULES, instructions);
     setPanelOpen(true);
+    if (!prompt) {
+      setPageResult(pageId, {
+        image,
+        templateId,
+        state: { status: "error", templateName: name, message: `テンプレート「${name}」が見つかりません。別のテンプレートを選んでください。` },
+      });
+      return;
+    }
+    setPageResult(pageId, { image, templateId, state: { status: "loading", templateName: name } });
     try {
-      const res = await convertImage(
-        { image, template: templateId, symbolRules: DEFAULT_SYMBOL_RULES, instructions },
-        settings.ai,
-        controller.signal,
-      );
+      const res = await convertImage({ image, system: prompt.system }, settings.ai, controller.signal);
       const convertedAt = Date.now();
       // 履歴に残す（保存できなくても結果は表示する）
       const entry = await history
@@ -343,9 +378,9 @@ export default function App() {
 
   const onConvert = () => {
     if (!projectId) return;
-    const image = exportStrokesToPng(canvas.strokes);
+    const image = exportStrokesToPng(canvas.strokes, region);
     if (!image) {
-      setSnackbar("キャンバスに何も書かれていません");
+      setSnackbar(region ? "指定した範囲の中に何も書かれていません" : "キャンバスに何も書かれていません");
       return;
     }
     void runConvert(projectId, image, settings.templateId);
@@ -447,7 +482,18 @@ export default function App() {
           onTransform={onTransform}
           apiRef={canvasApi}
           onSelectionCommand={onSelectionCommand}
+          regionMode={regionMode}
+          region={region}
+          onRegion={onRegion}
         />
+        {regionMode && (
+          <div className="region-hint" role="status">
+            <span>変換する範囲を、ペン・マウス・指でドラッグして囲んでください（2本指で移動）</span>
+            <button className="btn btn-text" onClick={() => setRegionMode(false)}>
+              やめる
+            </button>
+          </div>
+        )}
         <Toolbar
           tool={settings.tool}
           color={settings.color}
@@ -491,6 +537,13 @@ export default function App() {
           onConvert={onConvert}
           hasInstructions={settings.customInstructions.trim().length > 0}
           onEditInstructions={() => setModal("instructions")}
+          onEditPrompts={() => setModal("prompts")}
+          region={regionMode ? "selecting" : region ? "set" : "none"}
+          onRegionButton={() => {
+            if (regionMode) setRegionMode(false);
+            else if (region) setRegion(null);
+            else setRegionMode(true);
+          }}
         />
         {viewerImage && (
           <RefViewer
@@ -692,6 +745,15 @@ export default function App() {
             setSnackbar(customInstructions ? "追加の指示を保存しました" : "追加の指示を空にしました");
           }}
           onCancel={() => setModal("none")}
+        />
+      )}
+      {modal === "prompts" && (
+        <PromptsDialog
+          builtins={templates.filter((t) => !t.custom)}
+          prompts={settings.customPrompts}
+          onChange={(customPrompts) => updateSettings({ customPrompts })}
+          onUse={(templateId) => updateSettings({ templateId })}
+          onClose={() => setModal("none")}
         />
       )}
       {modal === "ai" && (

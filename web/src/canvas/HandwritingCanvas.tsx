@@ -3,7 +3,7 @@ import { CloseIcon, CopyIcon, CutIcon, DeleteIcon, DuplicateIcon, StockIcon } fr
 import { CanvasEngine, type EngineOptions } from "./engine";
 import type { Stroke } from "./types";
 
-type Callbacks = "onStrokeEnd" | "onErase" | "onTransform" | "onSelectionChange" | "onZoomChange";
+type Callbacks = "onStrokeEnd" | "onErase" | "onTransform" | "onSelectionChange" | "onZoomChange" | "onRegion";
 
 /** 選択中のストロークに対する操作（コピー・切り取り・複製・ストック） */
 export type SelectionCommand = "copy" | "cut" | "duplicate" | "stock";
@@ -40,6 +40,7 @@ export function HandwritingCanvas({ strokes, apiRef, onSelectionCommand, ...opti
     onStrokeEnd: (s) => optionsRef.current.onStrokeEnd(s),
     onErase: (ids) => optionsRef.current.onErase(ids),
     onTransform: (s) => optionsRef.current.onTransform(s),
+    onRegion: (r) => optionsRef.current.onRegion?.(r),
     onSelectionChange: setSelectionCount,
     onZoomChange: setZoom,
   };
@@ -57,8 +58,22 @@ export function HandwritingCanvas({ strokes, apiRef, onSelectionCommand, ...opti
     };
   }, []);
 
-  const { tool, color, size, penType, pressureCurve, smoothing, fingerDraws, fingerErase, background, gridSize, underlay, readOnly } =
-    options;
+  const {
+    tool,
+    color,
+    size,
+    penType,
+    pressureCurve,
+    smoothing,
+    fingerDraws,
+    fingerErase,
+    background,
+    gridSize,
+    underlay,
+    readOnly,
+    regionMode,
+    region,
+  } = options;
   useEffect(() => {
     engineRef.current?.setOptions({
       tool,
@@ -73,9 +88,11 @@ export function HandwritingCanvas({ strokes, apiRef, onSelectionCommand, ...opti
       gridSize,
       underlay,
       readOnly,
+      regionMode,
+      region,
       ...callbacksRef.current,
     });
-  }, [tool, color, size, penType, pressureCurve, smoothing, fingerDraws, fingerErase, background, gridSize, underlay, readOnly]);
+  }, [tool, color, size, penType, pressureCurve, smoothing, fingerDraws, fingerErase, background, gridSize, underlay, readOnly, regionMode, region]);
 
   useEffect(() => {
     engineRef.current?.setStrokes(strokes);

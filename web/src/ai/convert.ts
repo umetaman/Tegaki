@@ -1,12 +1,10 @@
-import type { SymbolRule } from "../state/symbolRules";
 import { AiError } from "./errors";
 import { getKey } from "./keyStore";
-import { buildSystemPrompt, findTemplate } from "./prompts";
 import { configError, generate, providerLabel, requiresKey } from "./providers";
 import type { AiConfig, GenerateInput } from "./types";
 
 const TIMEOUT_MS = 90_000;
-const USER_TEXT = "この手書きメモを、出力テンプレートに沿って Markdown に清書してください。";
+const USER_TEXT = "この手書きメモの画像を、指示に従って Markdown にしてください。";
 const DATA_URL = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
 
 export interface ConvertResult {
@@ -22,9 +20,12 @@ function stripCodeFence(text: string): string {
   return (m ? m[1] : text).trim();
 }
 
-/** 手書きの画像を Markdown に変換する（ブラウザから生成 AI の API を直接呼ぶ） */
+/**
+ * 手書きの画像を Markdown に変換する（ブラウザから生成 AI の API を直接呼ぶ）。
+ * system: ai/prompts.ts の buildSystemPrompt で組み立てた指示
+ */
 export async function convertImage(
-  req: { image: string; template: string; symbolRules: SymbolRule[]; instructions?: string },
+  req: { image: string; system: string },
   config: AiConfig,
   signal: AbortSignal,
 ): Promise<ConvertResult> {
@@ -39,13 +40,11 @@ export async function convertImage(
 
   const m = DATA_URL.exec(req.image);
   if (!m) throw new AiError("config", "画像の形式が正しくありません。");
-  const template = findTemplate(req.template);
-  if (!template) throw new AiError("config", `テンプレート「${req.template}」が見つかりません。`);
 
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   try {
     const result = await generate(config, apiKey, {
-      system: buildSystemPrompt(template.body, req.symbolRules, req.instructions),
+      system: req.system,
       userText: USER_TEXT,
       image: m[2],
       mediaType: m[1] as GenerateInput["mediaType"],

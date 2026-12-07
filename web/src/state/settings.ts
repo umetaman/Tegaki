@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import type { CustomPrompt } from "../ai/prompts";
 import { DEFAULT_AI_CONFIG, type AiConfig } from "../ai/types";
 import type { SidebarTab } from "../components/RefSidebar";
 import type { Background, GridSize, MarkerColor, PenColor, PenSize, PenType, PressureCurve, Smoothing, Tool } from "../canvas/types";
@@ -20,6 +21,8 @@ export interface Settings {
   templateId: string;
   /** 変換のときにプロンプトへ書き足す「追加の指示」 */
   customInstructions: string;
+  /** ユーザーが作った変換用のプロンプト（テンプレートとして選べる） */
+  customPrompts: CustomPrompt[];
   /** 生成 AI の設定（API キーは含めない。キーは ai/keyStore.ts で暗号化して別管理） */
   ai: AiConfig;
 }
@@ -43,6 +46,7 @@ const DEFAULTS: Settings = {
   sidebarTab: "images",
   templateId: "spec",
   customInstructions: "",
+  customPrompts: [],
   ai: DEFAULT_AI_CONFIG,
 };
 

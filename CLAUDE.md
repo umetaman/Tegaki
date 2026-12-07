@@ -68,7 +68,9 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
 - 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki" v2、ストア `refImages` と `secrets`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
 - プロジェクト（キャンバス1枚 + 参考画像 + メモ）は `state/projects.ts`（IndexedDB `projects`。開いている id は localStorage `tegaki.currentProject.v1`）。参考画像・メモは `projectId` を持ち、持たない古いデータは `LEGACY_PROJECT_ID` のもの
 - 開いているキャンバスと Undo/Redo は `state/canvasHistory.ts` の reducer（履歴はメモリ上のみ）。`App.tsx` が 0.4 秒遅らせて自動保存し、切り替え・pagehide の前にすぐ保存する
-- 変換: `web/src/canvas/export.ts` で PNG 化 → `ai/convert.ts`（キー取得・プロンプト組み立て・90 秒タイムアウト）→ `ai/providers.ts` の `generate()`
+- 変換: `web/src/canvas/export.ts` で PNG 化 → `ai/prompts.ts` の `buildSystemPrompt` で指示を組み立て → `ai/convert.ts`（キー取得・90 秒タイムアウト）→ `ai/providers.ts` の `generate()`
+  - 範囲を指定して変換: 変換ボタン横の「範囲」→ engine の `regionMode`（ペン・マウス・指1本のドラッグで四角。2本指は移動）→ `onRegion`。`exportStrokesToPng(strokes, region)` が範囲で切り抜く。範囲は `App.tsx` の `regionState`（プロジェクト id 付き。切り替えると無効）でメモリ上のみ
+  - テンプレート: `prompts/templates/*.md`。frontmatter `mode: standalone` なら本文が指示の全体（`transcribe.md` = 文字起こし）。ユーザーが作るプロンプトは設定 `customPrompts`（id は `custom-` で始まる。`PromptsDialog` で作成・編集・削除、組み込みを複製して編集も可）。本文の `{{customInstructions}}` / `{{symbolRules}}` を置き換える
   - 変換の履歴は `state/history.ts`（IndexedDB `history`、DB v5。プロジェクトごと。結果の Markdown・テンプレート・モデル・追加の指示・変換した PNG を保存）。結果パネルでの編集は 0.6 秒遅らせて履歴にも反映。一覧は `HistoryDialog`（ツールバーの時計のアイコン）
   - 追加の指示: 設定 `customInstructions`（すべてのプロジェクト共通）。`prompts/system.md` の `{{customInstructions}}` に入る（空なら「（なし）」）。編集は変換ボタン横のテンプレートのメニュー →「追加の指示…」
   - 送る: 結果パネルの「送る」は Web Share API（`clipboard.ts` の `shareMarkdown`。.md ファイル、だめならテキスト）。AirDrop・LocalSend などで同じネットワークの別の端末へ送る。使えない環境ではボタンを出さない

@@ -2106,3 +2106,118 @@ body {
   margin-top: 4px;
   text-align: right;
 }
+
+/* ---- 変換する範囲 */
+.region-chip.active {
+  background: rgba(0, 122, 255, 0.16);
+  color: var(--md-primary);
+  box-shadow: inset 0 0 0 1px rgba(0, 122, 255, 0.35), var(--glass-shadow, none);
+}
+
+.region-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 96px);
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 6px 6px 6px 18px;
+  border-radius: var(--md-shape-full);
+  background: var(--glass-bg-thick, rgba(255, 255, 255, 0.8));
+  -webkit-backdrop-filter: var(--glass-blur, blur(20px));
+  backdrop-filter: var(--glass-blur, blur(20px));
+  box-shadow: var(--glass-shadow, 0 4px 20px rgba(0, 0, 0, 0.12));
+  font-size: 14px;
+  pointer-events: auto;
+}
+
+.region-hint .btn {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+/* ---- 自分のプロンプト */
+.menu-label {
+  padding: 6px 12px 2px;
+}
+
+.prompt-input {
+  min-height: 280px;
+  font-size: 14px;
+}
+
+.prompt-section-title {
+  margin: 16px 0 6px;
+}
+
+.prompt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--md-shape-md, 12px);
+  background: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prompt-row:active {
+  background: rgba(118, 118, 128, 0.12);
+}
+
+@media (hover: hover) {
+  .prompt-row:hover {
+    background: rgba(118, 118, 128, 0.08);
+  }
+}
+
+.prompt-row svg {
+  flex-shrink: 0;
+  color: var(--md-on-surface-variant);
+}
+
+.prompt-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prompt-row-name {
+  font-weight: 600;
+}
+
+.prompt-row-desc {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.prompt-new {
+  color: var(--md-primary);
+}
+
+.prompt-new svg {
+  color: var(--md-primary);
+}
+
+.setting-help code {
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(118, 118, 128, 0.12);
+}

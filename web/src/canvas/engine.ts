@@ -33,6 +33,12 @@ export interface EngineOptions {
   underlay?: { image: CanvasImageSource; width: number; height: number } | null;
   /** true なら書かない（ペン・マウスでも移動だけ） */
   readOnly?: boolean;
+  /** true なら、ペン・マウス・指1本のドラッグで変換する範囲（四角）を囲む（2本指は移動） */
+  regionMode?: boolean;
+  /** 変換する範囲（キャンバス座標）。点線の枠で示し、外側を薄く暗くする */
+  region?: Bounds | null;
+  /** 範囲を囲み終えた */
+  onRegion?: (region: Bounds) => void;
   onStrokeEnd: (stroke: Stroke) => void;
   onErase: (strokeIds: string[]) => void;
   /** 投げ縄で移動・拡大縮小したストローク（id は元と同じ） */
@@ -60,6 +66,9 @@ const FLICK_SPEED = 0.5;
 /** 離す直前の速さを測る時間 [ms] */
 const FLICK_WINDOW = 50;
 const SELECT_COLOR = "#415f91";
+const REGION_COLOR = "#007aff";
+/** これより小さい（画面上の px）四角は、範囲として扱わない（タップの誤操作） */
+const MIN_REGION = 16;
 
 interface View {
   /** 画面左上に対応するキャンバス座標 */
@@ -145,6 +154,9 @@ export class CanvasEngine {
   private lasso: { pointerId: number; pointerType: string; path: { x: number; y: number }[] } | null = null;
   private selection: Selection | null = null;
   private selDrag: SelectionDrag | null = null;
+  /** 範囲を囲んでいる途中（キャンバス座標） */
+  private regionDrag: { pointerId: number; pointerType: string; start: { x: number; y: number }; end: { x: number; y: number } } | null =
+    null;
 
   private touches = new Map<number, { x: number; y: number }>();
   private gesture: { cx: number; cy: number; dist: number; view: View } | null = null;
@@ -210,7 +222,11 @@ export class CanvasEngine {
     const bgChanged = opts.background !== this.opts.background || opts.gridSize !== this.opts.gridSize;
     const toolChanged = opts.tool !== this.opts.tool || opts.readOnly !== this.opts.readOnly;
     const underlayChanged = opts.underlay !== this.opts.underlay;
+    const regionChanged = opts.region !== this.opts.region || opts.regionMode !== this.opts.regionMode;
+    if (!opts.regionMode) this.regionDrag = null;
+    if (opts.regionMode && this.selection) this.setSelection(null);
     this.opts = opts;
+    if (regionChanged) this.requestLive();
     if (toolChanged && this.selection) this.clearSelection();
     if (underlayChanged) this.fit();
     else if (bgChanged) this.requestRedraw();
@@ -458,6 +474,7 @@ export class CanvasEngine {
     if (this.live.style.mixBlendMode !== blend) this.live.style.mixBlendMode = blend;
 
     if (this.selection) this.renderSelection(ctx, px);
+    this.renderRegion(ctx, px);
 
     if (this.drawing) {
       const d = this.drawing;
@@ -483,6 +500,25 @@ export class CanvasEngine {
       ctx.strokeStyle = "rgba(60,60,60,0.6)";
       ctx.stroke();
     }
+  }
+
+  /** 変換する範囲: 外側を薄く暗くして、点線の枠を描く */
+  private renderRegion(ctx: CanvasRenderingContext2D, px: number) {
+    const d = this.regionDrag;
+    const r = d ? rectOf(d.start, d.end) : this.opts.region;
+    if (!r && !this.opts.regionMode) return;
+    const v = this.visibleBounds();
+    ctx.beginPath();
+    ctx.rect(v.minX, v.minY, v.maxX - v.minX, v.maxY - v.minY);
+    if (r) ctx.rect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.12)";
+    ctx.fill("evenodd");
+    if (!r) return;
+    ctx.setLineDash([8 * px, 6 * px]);
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = REGION_COLOR;
+    ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+    ctx.setLineDash([]);
   }
 
   private renderSelection(ctx: CanvasRenderingContext2D, px: number) {
@@ -520,7 +556,7 @@ export class CanvasEngine {
   }
 
   private busy() {
-    return Boolean(this.drawing || this.erasing || this.lasso || this.selDrag);
+    return Boolean(this.drawing || this.erasing || this.lasso || this.selDrag || this.regionDrag);
   }
 
   private onPointerDown = (e: PointerEvent) => {
@@ -531,6 +567,17 @@ export class CanvasEngine {
       this.touches.set(e.pointerId, this.screenPos(e));
       this.capture(e.pointerId);
       const single = this.touches.size === 1 && !this.busy();
+      if (this.opts.regionMode && !this.opts.readOnly) {
+        // 範囲を囲むときは指1本で囲み、2本目が来たら移動・拡大に切り替える
+        this.rub = null;
+        if (single) {
+          this.startRegion(e);
+          return;
+        }
+        this.cancelTouchInput();
+        this.beginGestureIfAllowed();
+        return;
+      }
       this.rub =
         single && this.opts.fingerErase && !this.opts.readOnly
           ? {
@@ -569,6 +616,10 @@ export class CanvasEngine {
     }
     if (e.pointerType === "pen") this.penDown = true;
     this.capture(e.pointerId);
+    if (this.opts.regionMode) {
+      this.startRegion(e);
+      return;
+    }
     // ペンのサイドボタン／消しゴム端（buttons & 32）は消しゴムとして扱う
     const tool: Tool = e.buttons & 32 ? "eraser" : this.opts.tool;
     this.startInput(e, tool);
@@ -637,6 +688,11 @@ export class CanvasEngine {
     }
     if (this.lasso?.pointerId === id) return this.extendLasso(e);
     if (this.selDrag?.pointerId === id) return this.updateSelectionDrag(e);
+    if (this.regionDrag?.pointerId === id) {
+      this.regionDrag.end = this.canvasPos(e);
+      this.requestLive();
+      return;
+    }
     if (this.touches.has(id)) {
       this.touches.set(id, this.screenPos(e));
       this.updateGesture();
@@ -652,6 +708,7 @@ export class CanvasEngine {
     else if (this.erasing?.pointerId === id) this.finishErasing();
     else if (this.lasso?.pointerId === id) this.finishLasso();
     else if (this.selDrag?.pointerId === id) this.finishSelectionDrag();
+    else if (this.regionDrag?.pointerId === id) this.finishRegion(e);
 
     if (this.touches.delete(id)) {
       if (!this.busy()) this.beginGestureIfAllowed();
@@ -690,6 +747,10 @@ export class CanvasEngine {
     if (this.erasing && this.touches.has(this.erasing.pointerId)) this.finishErasing();
     if (this.lasso?.pointerType === "touch") {
       this.lasso = null;
+      this.requestLive();
+    }
+    if (this.regionDrag?.pointerType === "touch") {
+      this.regionDrag = null;
       this.requestLive();
     }
     if (this.selDrag && this.touches.has(this.selDrag.pointerId)) {
@@ -973,6 +1034,24 @@ export class CanvasEngine {
     this.setSelection(picked.length > 0 ? picked : null);
   }
 
+  // ---------------------------------------------------------------- 変換する範囲
+
+  private startRegion(e: PointerEvent) {
+    const pos = this.canvasPos(e);
+    this.regionDrag = { pointerId: e.pointerId, pointerType: e.pointerType, start: pos, end: pos };
+    this.requestLive();
+  }
+
+  private finishRegion(e: PointerEvent) {
+    const d = this.regionDrag!;
+    d.end = this.canvasPos(e);
+    this.regionDrag = null;
+    const r = rectOf(d.start, d.end);
+    const s = this.view.s;
+    if ((r.maxX - r.minX) * s >= MIN_REGION && (r.maxY - r.minY) * s >= MIN_REGION) this.opts.onRegion?.(r);
+    this.requestLive();
+  }
+
   private updateSelectionDrag(e: PointerEvent) {
     const sel = this.selection;
     const g = this.selDrag!;
@@ -1068,6 +1147,10 @@ function unionBounds(strokes: Stroke[]): Bounds {
     b.maxY = Math.max(b.maxY, sb.maxY);
   }
   return b;
+}
+
+function rectOf(a: { x: number; y: number }, b: { x: number; y: number }): Bounds {
+  return { minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y) };
 }
 
 function polygonBounds(path: { x: number; y: number }[]): Bounds {
