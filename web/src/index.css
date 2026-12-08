@@ -751,7 +751,11 @@ mark.illegible {
 /* ---------- ダイアログ（M3 basic dialog） ---------- */
 .dialog-backdrop {
   position: fixed;
-  inset: 0;
+  /* 画面のキーボードが出ている間は、その上の見えている範囲に収める（keyboardInset.ts） */
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vv-height, 100%);
   display: flex;
   align-items: center;
   justify-content: center;
