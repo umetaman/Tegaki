@@ -147,7 +147,7 @@ export default function App() {
   const currentProject = projectList.find((p) => p.id === projectId);
   const result = projectId ? results[projectId] : undefined;
 
-  // ---- キャンバスの自動保存（書くたびに 0.4 秒待ってから IndexedDB へ。閉じる・切り替える前にはすぐ保存）
+  // ---- キャンバスの自動保存（書き終えて 1 秒たったら IndexedDB へ。書いている途中の字と字の間では保存しない。閉じる・切り替える前にはすぐ保存）
   /** 読み込んだ・保存済みのストローク（同じなら保存しない） */
   const savedStrokes = useRef<Stroke[] | null>(null);
   const pendingSave = useRef<{ id: string; strokes: Stroke[] } | null>(null);
@@ -164,7 +164,7 @@ export default function App() {
     savedStrokes.current = canvas.strokes;
     pendingSave.current = { id: projectId, strokes: canvas.strokes };
     window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(flushSave, 400);
+    saveTimer.current = window.setTimeout(flushSave, 1000);
   }, [projectId, canvas.strokes, flushSave]);
 
   useEffect(() => {

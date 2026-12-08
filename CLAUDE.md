@@ -51,6 +51,7 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
 - 手書きの中核は `web/src/canvas/engine.ts`（`CanvasEngine`）。React から切り離し、ネイティブ Pointer Events で処理する
   - 2層構成: `base`（背景 + 確定ストローク）と `live`（書いている途中のストローク）。描画中は live に差分だけ描く
   - パン・拡大中（`requestRedraw(true)`）は、直前の全部描き直しが重かったら（8ms 超か 2 万点超）、base の画像を動かすだけの `quickRedraw` にして、止まって 160ms 後に全部描き直す
+  - 消しゴムは消したストロークの外接矩形だけ描き直す（`requestPartialRedraw` → `redrawArea`。切り抜きは画面の画素の境目にそろえる）。確定時（`setStrokes`）に消した分が取り除かれただけなら描き直さない
   - ペン/マウスは描画。キャンバスの移動・拡大縮小は2本指だけ（1本指では動かさない。`beginGestureIfAllowed`）。「指でも描く」オン時は1本指で描く。ペン接地中の指は無視。`readOnly`（参考画像を見るだけ）のときは1本指・ペン・マウスでも動かす
   - 指でこすって消す（設定 `fingerErase`、既定オン）: 指1本で触れてから 700ms 以内に向きを2回切り返したら（`trackRub`）、その指を消しゴム（半径 18px）にする。それまでなぞった所も消す
   - ペンのサイドボタン（`buttons & 32`）は消しゴム扱い
@@ -68,7 +69,8 @@ npm workspaces 構成（`web/` のみ）。ルートで実行する。
 - 参考画像への書き込みは `RefViewer` が `HandwritingCanvas` を `underlay`（下敷き画像）付きで再利用する。`readOnly` のときはペン・マウスでも移動だけ
 - 参考画像は `web/src/state/refImages.ts` → `web/src/storage/db.ts`（IndexedDB "tegaki" v2、ストア `refImages` と `secrets`）。Phase 3 でストアを足すときは DB バージョンを上げて `onupgradeneeded` に追加する
 - プロジェクト（キャンバス1枚 + 参考画像 + メモ）は `state/projects.ts`（IndexedDB `projects`。開いている id は localStorage `tegaki.currentProject.v1`）。参考画像・メモは `projectId` を持ち、持たない古いデータは `LEGACY_PROJECT_ID` のもの
-- 開いているキャンバスと Undo/Redo は `state/canvasHistory.ts` の reducer（履歴はメモリ上のみ）。`App.tsx` が 0.4 秒遅らせて自動保存し、切り替え・pagehide の前にすぐ保存する
+  - 保存するときストロークの点は `canvas/strokeCodec.ts` で Float32Array（x, y, p の並び）にまとめる（ストロークごとにキャッシュ）。点をオブジェクトのまま保存すると、たくさん書いたキャンバスでは保存のたびに画面が止まる（25 万点で 80〜100ms → 約 10ms）。読み込みは古い形（点がオブジェクト）もそのまま読める
+- 開いているキャンバスと Undo/Redo は `state/canvasHistory.ts` の reducer（履歴はメモリ上のみ）。`App.tsx` が書き終えて 1 秒たってから自動保存し（字と字の間で保存しない）、切り替え・pagehide の前にすぐ保存する
 - 変換: `web/src/canvas/export.ts` で PNG 化 → `ai/prompts.ts` の `buildSystemPrompt` で指示を組み立て → `ai/convert.ts`（キー取得・90 秒タイムアウト）→ `ai/providers.ts` の `generate()`
   - 範囲を指定して変換: 変換ボタン横の「範囲」→ engine の `regionMode`（ペン・マウス・指1本のドラッグで四角。2本指は移動）→ `onRegion`。`exportStrokesToPng(strokes, region)` が範囲で切り抜く。範囲は `App.tsx` の `regionState`（プロジェクト id 付き。切り替えると無効）でメモリ上のみ
   - テンプレート: `prompts/templates/*.md`。frontmatter `mode: standalone` なら本文が指示の全体（`transcribe.md` = 文字起こし）。ユーザーが作るプロンプトは設定 `customPrompts`（id は `custom-` で始まる。`PromptsDialog` で作成・編集・削除、組み込みを複製して編集も可）。本文の `{{customInstructions}}` / `{{symbolRules}}` を置き換える

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { decodeStroke, encodeStroke, type StoredStroke } from "../canvas/strokeCodec";
 import type { Stroke } from "../canvas/types";
 import { getAll, put, remove, STORE_HISTORY, STORE_PROJECTS, STORE_REF_IMAGES, STORE_SNIPPETS } from "../storage/db";
 
@@ -16,6 +17,15 @@ export interface Project {
  * 初めて起動したときに作るプロジェクトもこの id にする。
  */
 export const LEGACY_PROJECT_ID = "p-default";
+
+/** IndexedDB に保存する形（点は Float32Array にまとめる。canvas/strokeCodec.ts） */
+interface StoredProject extends Omit<Project, "strokes"> {
+  strokes: (StoredStroke | Stroke)[];
+}
+
+const toRecord = (p: Project): StoredProject => ({ ...p, strokes: p.strokes.map(encodeStroke) });
+const fromRecord = (r: StoredProject): Project => ({ ...r, strokes: r.strokes.map(decodeStroke) });
+const putProject = (p: Project) => put(STORE_PROJECTS, toRecord(p));
 
 const CURRENT_KEY = "tegaki.currentProject.v1";
 
@@ -70,11 +80,11 @@ export function useProjects() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      let list = await getAll<Project>(STORE_PROJECTS).catch(() => [] as Project[]);
+      let list = (await getAll<StoredProject>(STORE_PROJECTS).catch(() => [] as StoredProject[])).map(fromRecord);
       if (list.length === 0) {
         const now = Date.now();
         const first: Project = { id: LEGACY_PROJECT_ID, name: "プロジェクト 1", createdAt: now, updatedAt: now, strokes: [] };
-        await put(STORE_PROJECTS, first).catch(() => {});
+        await putProject(first).catch(() => {});
         list = [first];
       }
       if (cancelled) return;
@@ -98,7 +108,7 @@ export function useProjects() {
   const create = useCallback(async () => {
     const now = Date.now();
     const p: Project = { id: newProjectId(), name: nextName(projectsRef.current), createdAt: now, updatedAt: now, strokes: [] };
-    await put(STORE_PROJECTS, p);
+    await putProject(p);
     setProjects((prev) => [p, ...prev]);
     return p;
   }, []);
@@ -108,7 +118,7 @@ export function useProjects() {
     const trimmed = name.trim();
     if (!target || !trimmed) return;
     const next = { ...target, name: trimmed };
-    await put(STORE_PROJECTS, next);
+    await putProject(next);
     setProjects((prev) => prev.map((p) => (p.id === id ? next : p)));
   }, []);
 
@@ -119,7 +129,7 @@ export function useProjects() {
     const next = { ...target, strokes, updatedAt: Date.now() };
     projectsRef.current = projectsRef.current.map((p) => (p.id === id ? next : p));
     setProjects(projectsRef.current);
-    await put(STORE_PROJECTS, next);
+    await putProject(next);
   }, []);
 
   /** プロジェクトを、その参考画像・メモごと削除する。最後の1つを消したら空のプロジェクトを作る。次に開くプロジェクトを返す */
@@ -130,7 +140,7 @@ export function useProjects() {
     if (rest.length === 0) {
       const now = Date.now();
       const p: Project = { id: newProjectId(), name: "プロジェクト 1", createdAt: now, updatedAt: now, strokes: [] };
-      await put(STORE_PROJECTS, p);
+      await putProject(p);
       rest = [p];
     }
     projectsRef.current = rest;

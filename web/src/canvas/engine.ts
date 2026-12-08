@@ -166,6 +166,9 @@ export class CanvasEngine {
   private redrawRequested = false;
   /** 次のフレームで、パン・拡大中の簡易表示ではなく必ず全部描き直す */
   private fullRedrawRequested = false;
+  /** 消しゴムで消した所だけ描き直す範囲（キャンバス座標）。全部描き直すときは使わない */
+  private dirty: Bounds | null = null;
+  private dirtyRequested = false;
   private liveRequested = false;
 
   /*
@@ -236,6 +239,9 @@ export class CanvasEngine {
     if (strokes === this.strokes) return;
     const prev = this.strokes;
     this.strokes = strokes;
+    // 消しゴムで消した（既に base から消してある）ストロークが取り除かれただけなら、描き直さない
+    const removedOnlyHidden =
+      this.hidden.size > 0 && prev.length - strokes.length === this.hidden.size && strokes.every((s) => !this.hidden.has(s.id));
     this.hidden.clear();
     // 直前に自分で確定したストロークが末尾に追加されただけなら、base には描画済み
     const appendedOnlyMine =
@@ -251,7 +257,7 @@ export class CanvasEngine {
     }
     if (this.selection) this.refreshSelection();
     // 簡易表示中（全部描き直す前）は base が仮の絵なので、描き直す
-    if (!appendedOnlyMine || this.settleTimer) this.requestRedraw();
+    if ((!appendedOnlyMine && !removedOnlyHidden) || this.settleTimer) this.requestRedraw();
   }
 
   /** 選択中のストロークを削除する */
@@ -376,9 +382,57 @@ export class CanvasEngine {
       this.redrawRequested = false;
       const full = this.fullRedrawRequested;
       this.fullRedrawRequested = false;
+      this.dirty = null;
       if (!full && this.heavy) this.quickRedraw();
       else this.redraw();
     });
+  }
+
+  /** 範囲 r だけ描き直す（消しゴム用。全部描き直すより速い） */
+  private requestPartialRedraw(r: Bounds) {
+    if (this.redrawRequested || this.settleTimer) {
+      this.requestRedraw();
+      return;
+    }
+    const d = this.dirty;
+    this.dirty = d
+      ? { minX: Math.min(d.minX, r.minX), minY: Math.min(d.minY, r.minY), maxX: Math.max(d.maxX, r.maxX), maxY: Math.max(d.maxY, r.maxY) }
+      : r;
+    if (this.dirtyRequested) return;
+    this.dirtyRequested = true;
+    requestAnimationFrame(() => {
+      this.dirtyRequested = false;
+      const area = this.dirty;
+      this.dirty = null;
+      if (area && !this.redrawRequested) this.redrawArea(area);
+    });
+  }
+  private redrawArea(area: Bounds) {
+    const ctx = this.baseCtx;
+    this.applyViewTransform(ctx);
+    // 切り抜きの境目がにじまない（半端な画素で古い絵と混ざらない）よう、画面の画素の境目にそろえる
+    const k = this.dpr * this.view.s;
+    const { x: vx, y: vy } = this.view;
+    const r = {
+      minX: Math.floor((area.minX - vx) * k - 1) / k + vx,
+      minY: Math.floor((area.minY - vy) * k - 1) / k + vy,
+      maxX: Math.ceil((area.maxX - vx) * k + 1) / k + vx,
+      maxY: Math.ceil((area.maxY - vy) * k + 1) / k + vy,
+    };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+    ctx.clip();
+    this.drawBackdrop(ctx, r);
+    const selected = this.selection?.ids;
+    for (const s of this.strokes) {
+      if (this.hidden.has(s.id) || selected?.has(s.id)) continue;
+      const b = strokeBounds(s);
+      if (b.maxX < r.minX || b.minX > r.maxX || b.maxY < r.minY || b.minY > r.maxY) continue;
+      drawStroke(ctx, s);
+    }
+    ctx.restore();
+    this.snapshotValid = false;
   }
 
   /** 直前の描画結果を、今の表示位置に合わせて動かし・拡大縮小して描く。止まってから全部描き直す */
@@ -946,7 +1000,7 @@ export class CanvasEngine {
     const from = er.last ?? pt;
     const dist = Math.hypot(pt.x - from.x, pt.y - from.y);
     const steps = Math.max(1, Math.ceil(dist / (radius / 2)));
-    let changed = false;
+    let changed: Bounds | null = null;
     for (let i = 1; i <= steps; i++) {
       const x = from.x + ((pt.x - from.x) * i) / steps;
       const y = from.y + ((pt.y - from.y) * i) / steps;
@@ -954,12 +1008,15 @@ export class CanvasEngine {
         if (this.hidden.has(s.id)) continue;
         if (strokeHit(s, x, y, radius)) {
           this.hidden.add(s.id);
-          changed = true;
+          const b = strokeBounds(s);
+          changed = changed
+            ? { minX: Math.min(changed.minX, b.minX), minY: Math.min(changed.minY, b.minY), maxX: Math.max(changed.maxX, b.maxX), maxY: Math.max(changed.maxY, b.maxY) }
+            : b;
         }
       }
     }
     er.last = pt;
-    if (changed) this.requestRedraw();
+    if (changed) this.requestPartialRedraw(changed);
     this.eraserCursor = pt;
     this.requestLive();
   }
